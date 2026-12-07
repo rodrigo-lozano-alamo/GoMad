@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+             xmlns:services="clr-namespace:GoMad.Services"
+             x:Class="GoMad.MyOrdersPage"
+             Title="Mis pedidos">
+    <CollectionView x:Name="OrdersList" SelectionMode="None" Margin="20,0">
+        <CollectionView.Header>
+            <VerticalStackLayout Spacing="8" Padding="0,24,0,18">
+                <Label Text="Mis pedidos" Style="{StaticResource Title}" />
+                <Label Text="Aquí están los pedidos que has hecho. Puedes volver a pedir lo mismo con un toque."
+                       Style="{StaticResource Subtitle}" />
+            </VerticalStackLayout>
+        </CollectionView.Header>
+        <CollectionView.ItemsLayout>
+            <LinearItemsLayout Orientation="Vertical" ItemSpacing="14" />
+        </CollectionView.ItemsLayout>
+        <CollectionView.EmptyView>
+            <Label Text="Todavía no has hecho ningún pedido."
+                   Style="{StaticResource Subtitle}" Margin="0,40" />
+        </CollectionView.EmptyView>
+        <CollectionView.ItemTemplate>
+            <DataTemplate x:DataType="services:Order">
+                <Border Style="{StaticResource Card}" Margin="0,0,0,4">
+                    <VerticalStackLayout Spacing="12">
+                        <Label Text="{Binding CreatedAtDisplay, StringFormat='🕒 {0}'}" Style="{StaticResource Caption}" />
+                        <Label Text="{Binding Text}" FontSize="22" />
+                        <Label Text="{Binding StatusDisplay}" Style="{StaticResource Caption}" FontFamily="OpenSansSemibold" />
+                        <Button Text="🔁  Pedir lo mismo otra vez"
+                                Style="{StaticResource SecondaryButton}"
+                                Clicked="OnRepeatClicked"
+                                CommandParameter="{Binding .}"
+                                SemanticProperties.Hint="Copia este pedido para enviarlo otra vez" />
+                    </VerticalStackLayout>
+                </Border>
+            </DataTemplate>
+        </CollectionView.ItemTemplate>
+        <CollectionView.Footer>
+            <BoxView HeightRequest="32" BackgroundColor="Transparent" />
+        </CollectionView.Footer>
+    </CollectionView>
+</ContentPage>

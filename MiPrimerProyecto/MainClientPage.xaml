@@ -1,0 +1,131 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+             x:Class="GoMad.MainClientPage"
+             Title="GoMad"
+             NavigationPage.HasNavigationBar="False">
+    <ScrollView>
+        <VerticalStackLayout Padding="20,24,20,40" Spacing="22" MaximumWidthRequest="640">
+
+            <!-- Cabecera -->
+            <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="14">
+                <Image Source="gomad_logo.png" HeightRequest="64" WidthRequest="64"
+                       SemanticProperties.Description="Logotipo de GoMad" />
+                <VerticalStackLayout Grid.Column="1" VerticalOptions="Center">
+                    <Label Text="¡Hola!" FontFamily="OpenSansSemibold" FontSize="28"
+                           TextColor="{StaticResource Primary}"
+                           SemanticProperties.HeadingLevel="Level1" />
+                    <Label Text="¿Qué necesitas hoy?" Style="{StaticResource Caption}" />
+                </VerticalStackLayout>
+                <Button Grid.Column="2"
+                        Text="Mis datos"
+                        Style="{StaticResource SecondaryButton}"
+                        FontSize="18"
+                        Padding="14,8"
+                        VerticalOptions="Center"
+                        Clicked="OnEditDataClicked"
+                        SemanticProperties.Hint="Cambiar tu teléfono o tu dirección" />
+            </Grid>
+
+            <!-- Dónde se entrega -->
+            <Border Style="{StaticResource Field}" BackgroundColor="{StaticResource PrimaryLight}" Stroke="{StaticResource PrimaryLight}" Padding="16,12">
+                <Label x:Name="DeliveryAddressLabel"
+                       FontSize="20"
+                       TextColor="{StaticResource Primary}" />
+            </Border>
+
+            <!-- Micrófono -->
+            <Border Style="{StaticResource Card}" Padding="20,28">
+                <VerticalStackLayout Spacing="20">
+                    <Grid HeightRequest="250" WidthRequest="250" HorizontalOptions="Center">
+                        <!-- Anillo que "late" mientras se escucha -->
+                        <Ellipse x:Name="PulseRing"
+                                 Fill="{StaticResource AccentLight}"
+                                 HeightRequest="230" WidthRequest="230"
+                                 HorizontalOptions="Center" VerticalOptions="Center"
+                                 Opacity="0"
+                                 AutomationProperties.IsInAccessibleTree="False" />
+                        <Button x:Name="MicButton"
+                                HeightRequest="210" WidthRequest="210" CornerRadius="105"
+                                HorizontalOptions="Center" VerticalOptions="Center"
+                                FontSize="30"
+                                LineBreakMode="WordWrap"
+                                BorderColor="{StaticResource Accent}"
+                                BorderWidth="6"
+                                Clicked="OnMicToggleClicked" />
+                    </Grid>
+
+                    <Label x:Name="StatusLabel"
+                           FontFamily="OpenSansSemibold"
+                           FontSize="24"
+                           HorizontalTextAlignment="Center"
+                           TextColor="{StaticResource Primary}" />
+
+                    <Label Text="Por ejemplo: «Necesito una barra de pan, un litro de leche y mis medicinas de la farmacia»."
+                           Style="{StaticResource Caption}"
+                           HorizontalTextAlignment="Center" />
+                </VerticalStackLayout>
+            </Border>
+
+            <!-- Pedido -->
+            <Border Style="{StaticResource Card}">
+                <VerticalStackLayout Spacing="16">
+                    <Label Text="📝  Tu pedido" Style="{StaticResource SectionTitle}" />
+
+                    <!-- Texto que se va reconociendo mientras hablas -->
+                    <Label x:Name="LiveTranscriptLabel"
+                           IsVisible="False"
+                           FontSize="22"
+                           FontAttributes="Italic"
+                           TextColor="{StaticResource TextSecondary}" />
+
+                    <Border Style="{StaticResource Field}" Padding="14,6">
+                        <Editor x:Name="OrderEditor"
+                                Placeholder="Aquí aparecerá lo que digas. También puedes escribirlo."
+                                TextChanged="OnOrderTextChanged"
+                                SemanticProperties.Description="Texto de tu pedido"
+                                SemanticProperties.Hint="Puedes corregirlo escribiendo" />
+                    </Border>
+
+                    <Grid ColumnDefinitions="*,*" ColumnSpacing="12">
+                        <Button x:Name="ReadBackButton"
+                                Text="🔊  Escuchar"
+                                Style="{StaticResource SecondaryButton}"
+                                Clicked="OnReadBackClicked"
+                                SemanticProperties.Description="Escuchar mi pedido"
+                                SemanticProperties.Hint="El teléfono lee tu pedido en voz alta" />
+                        <Button x:Name="ClearButton"
+                                Grid.Column="1"
+                                Text="🗑  Borrar"
+                                Style="{StaticResource SecondaryButton}"
+                                Clicked="OnClearClicked"
+                                SemanticProperties.Description="Borrar el pedido"
+                                SemanticProperties.Hint="Borra el texto para empezar de nuevo" />
+                    </Grid>
+
+                    <Button x:Name="SendButton"
+                            Text="✔  Enviar pedido"
+                            FontSize="26"
+                            MinimumHeightRequest="76"
+                            Clicked="OnSendClicked"
+                            SemanticProperties.Description="Enviar pedido"
+                            SemanticProperties.Hint="Envía tu pedido a los voluntarios de GoMad" />
+
+                    <ActivityIndicator x:Name="SendingIndicator" IsRunning="False" IsVisible="False" />
+                </VerticalStackLayout>
+            </Border>
+
+            <Button x:Name="MyOrdersButton"
+                    Text="📋  Mis pedidos anteriores"
+                    Style="{StaticResource SecondaryButton}"
+                    Clicked="OnMyOrdersClicked"
+                    SemanticProperties.Hint="Ver los pedidos que ya has hecho y repetir alguno" />
+
+            <Button Text="📞  Llamar para pedir ayuda"
+                    Style="{StaticResource HelpButton}"
+                    Clicked="OnHelpCallClicked"
+                    SemanticProperties.Description="Llamar para pedir ayuda"
+                    SemanticProperties.Hint="Llama por teléfono a una persona de GoMad" />
+        </VerticalStackLayout>
+    </ScrollView>
+</ContentPage>

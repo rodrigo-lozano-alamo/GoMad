@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+             x:Class="GoMad.LoadingPage"
+             Title="GoMad">
+    <VerticalStackLayout VerticalOptions="Center" HorizontalOptions="Center" Spacing="28" Padding="24">
+        <Image x:Name="Logo"
+               Source="gomad_logo.png"
+               HeightRequest="220" WidthRequest="220"
+               Opacity="0"
+               SemanticProperties.Description="Logotipo de GoMad" />
+        <ActivityIndicator IsRunning="True" HeightRequest="48" WidthRequest="48"
+                           SemanticProperties.Description="Cargando" />
+        <Label Text="Cargando…" Style="{StaticResource Subtitle}" />
+    </VerticalStackLayout>
+</ContentPage>

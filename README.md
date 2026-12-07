@@ -1,0 +1,206 @@
+# GoMad
+
+App móvil (.NET MAUI) para que **personas mayores o con movilidad reducida** pidan **hablando** que les lleven
+a casa la compra o las medicinas. Un **voluntario** recibe el pedido y lo entrega **en la dirección de esa persona**.
+
+```
+ Persona (app)                      Servidor (GoMad.Server)               Voluntario (misma app)
+ ─────────────                      ───────────────────────               ──────────────────────
+ Dice su pedido ──POST /pedidos──▶  guarda pedido + dirección  ◀──GET──  ve pendientes (con código)
+ (sin internet: se guarda y         pedidos.json                          🗺 Cómo llegar · 📞 Llamar
+  se reenvía solo)                                             ◀──PATCH─ ✔ Marcar como entregado
+```
+
+## Funciones
+
+| Pantalla | Qué hace |
+|---|---|
+| **Carga** (`LoadingPage`) | Muestra el logo y decide si abrir el registro o la pantalla principal. |
+| **Tus datos** (`SetupPage`) | Primera vez: nombre, teléfono, código postal, calle y aceptación de privacidad. Pide permiso para el micrófono. Abajo, **«Soy voluntario»** (solo aquí, antes de registrarse). También sirve para editar los datos («Mis datos»), ya sin privacidad ni acceso de voluntarios. |
+| **Principal** (`MainClientPage`) | Muestra la dirección de entrega. Micrófono con transcripción en directo, editor, «Escuchar», «Borrar», «Enviar pedido» (la confirmación muestra la dirección), «Mis pedidos anteriores» y «Llamar para pedir ayuda». |
+| **Mis pedidos** (`MyOrdersPage`) | Historial de este teléfono con el estado de cada pedido y «Pedir lo mismo otra vez». |
+| **Voluntarios** (`VolunteerPage`) | Pedidos pendientes con nombre, dirección y hora. «Cómo llegar» (abre el mapa), «Llamar» y «Marcar como entregado». |
+
+### Pedidos sin internet
+
+Si el envío falla, el pedido se guarda como pendiente y se reenvía solo: al volver la conexión, al volver a la app
+y al abrir la pantalla principal (que avisa cuando se ha enviado). El servidor no duplica pedidos reenviados.
+
+### Acceso de voluntarios
+
+Cada voluntario entra (Menú → «Soy voluntario», en la pantalla de bienvenida) con:
+- el **usuario** y la **contraseña** que le da GoMad (p. ej. `voluntariogomad1@gmail.com`), y
+- el **código de su municipio**: 5 cifras elegidas al azar por GoMad (p. ej. `79929`; no es el código postal).
+
+Solo ve, y solo puede marcar como entregados, los pedidos de los códigos postales de ese municipio. La sesión dura
+12 horas y se recuerda en el navegador hasta «Cerrar sesión». Con 2 o más pedidos aparece **«Ver ruta para
+entregar los N pedidos»**: abre Google Maps desde donde está el voluntario, con las paradas ordenadas por código
+postal, calle y número (Google admite 10 paradas por enlace).
+
+Al registrarse, la persona solo puede usar un código postal en el que haya voluntarios (si no, su pedido no lo
+vería nadie).
+
+**Cuentas de prueba** (`appsettings.Development.json`, contraseña `1234asdfASDF`):
+
+| Usuario | Municipios |
+|---|---|
+| `voluntariogomad1@gmail.com` | `79929` (San Esteban de Gormaz) y `59027` (Madrid) |
+| `voluntariogomad2@gmail.com`, `voluntariogomad3@gmail.com` | `79929` — San Esteban de Gormaz (CP 42330) |
+| `voluntariogomad4@gmail.com`, `voluntariogomad5@gmail.com` | `59027` — Madrid (CP 280xx) |
+
+**Dar de alta un voluntario o un municipio**: en `appsettings.json` (secciones `Municipios` y `Voluntarios`, ver
+`GoMad.Server/Volunteers.cs`). La contraseña se guarda como hash, que se calcula con
+`dotnet run --project GoMad.Server -- hash-contrasena "LaContraseña"`. Hay que reiniciar el servidor.
+
+En la **versión web** (`GoMad.Server/wwwroot`) hay un **Menú** desplegable arriba a la derecha:
+- **Sin registrar** (pantalla de bienvenida): «Soy voluntario» y «Soy contacto de emergencias».
+- **Con la persona registrada**: solo «Mis datos», «Mis contactos de emergencia», «Mis pedidos» y «Avisos por voz».
+  Voluntario y contacto no aparecen, para que una persona mayor no entre ahí por error.
+
+Todas las pantallas menos la de inicio tienen **«← Volver»** (también funciona el botón atrás del móvil) y vuelven
+siempre a la pantalla de hacer pedidos. Con la persona registrada, GoMad se abre **siempre** en esa pantalla.
+Accesos directos (solo en dispositivos sin registrar): `/#voluntarios` y `/#contacto`.
+
+### Contactos de emergencia (versión web)
+
+1. Cada persona tiene un **identificador GoMad** de 8 letras y números, p. ej. `7KQ4-X9PA` (Menú → «Mis contactos
+   de emergencia»). Hay unos 850.000 millones de combinaciones: no se puede adivinar probando, como pasaría con un
+   teléfono. No usa 0/O ni 1/I/L para que no se confundan al dictarlo.
+2. Un familiar o vecino abre GoMad en su dispositivo → Menú → «Soy contacto de emergencias» y escribe su nombre,
+   su teléfono y ese identificador (da igual mayúsculas, espacios o guiones).
+3. La persona ve la solicitud en su pantalla principal y la acepta o la rechaza. El familiar ve el estado.
+4. Los voluntarios ven los contactos aceptados en cada pedido de esa persona, con botón para llamarles.
+
+Se guarda en `datos/contactos.json`. Las claves de cada persona y de cada solicitud solo se guardan como hash.
+
+### Voz en la versión web
+
+- **Transcripción**: la hace el navegador (Web Speech API). En Chrome y Edge el audio se envía a los servidores
+  de Google o Microsoft para convertirlo en texto; en Safari, a los de Apple. Necesita internet y no funciona en Firefox.
+- Al terminar de hablar, GoMad **lee en voz alta lo que ha entendido** («He entendido: …») con la voz sintética del
+  dispositivo (la más natural que tenga). «Escuchar» lo vuelve a leer, y el voluntario tiene «Escuchar pedido».
+- Los **avisos por voz** se pueden apagar desde el menú. No se graba ni se guarda el audio de la persona.
+
+### Accesibilidad (criterios de diseño)
+
+- Texto base de 20 y nunca menor de 18; respeta el tamaño de letra del sistema.
+- Botones de al menos 64 de alto; foco visible para teclado o acceso por interruptor.
+- Contraste WCAG AA en todas las combinaciones de color (ver `Resources/Styles/Colors.xaml`).
+- Etiquetas `SemanticProperties` en todos los controles para lectores de pantalla.
+- Confirmación antes de acciones importantes (enviar, borrar, llamar, entregar) y respuesta por voz y vibración.
+
+## Estructura
+
+```
+GoMad.sln
+imagenes/                         Logo original
+GoMad.Server/                     Servidor de pedidos (ASP.NET Core, API mínima)
+├── Program.cs                    Endpoints, inicio de sesión de voluntarios, límite de peticiones
+├── Volunteers.cs                 Cuentas de voluntario, municipios y sesiones
+├── Order.cs                      Modelo y validación
+└── OrderStore.cs                 Almacenamiento en datos/pedidos.json
+MiPrimerProyecto/                 App MAUI (namespace GoMad)
+├── AppConfig.cs                  ⚙ Ajustes: teléfono de ayuda, URL del servidor, idioma, país
+├── App.xaml(.cs)                 Arranque, tema claro, reenvío de pendientes al volver internet
+├── *Page.xaml(.cs)               Pantallas (ver tabla)
+├── Services/
+│   ├── UserProfile.cs            Datos de la persona (Preferences) y validación
+│   ├── OrderService.cs           Envío, cola de pendientes, historial local, voluntarios
+│   ├── Speaker.cs                Lectura en voz alta (TextToSpeech)
+│   └── HelpCall.cs               Llamada de ayuda con confirmación
+├── Resources/Styles/             Colores y estilos accesibles
+└── Platforms/                    Permisos y arranque por plataforma
+```
+
+## Servidor
+
+| Método | Ruta | Quién | Qué hace |
+|---|---|---|---|
+| `POST` | `/pedidos` | App de la persona | Crea un pedido (201). Si ya existía ese `id`, 200 sin duplicar. Datos inválidos: 400. |
+| `GET` | `/pedidos` | Voluntarios 🔑 | Pedidos pendientes **de su municipio**, del más nuevo al más antiguo. `?todos=true` incluye los entregados. |
+| `PATCH` | `/pedidos/{id}` | Voluntarios 🔑 | `{"delivered": true}` marca como entregado (`false` lo deshace). 404 si no existe o es de otro municipio. |
+| `POST` | `/voluntarios/sesion` | Voluntarios | `{"usuario","contrasena","municipio"}` → `{"token", …}`. Error: 401 `{"error":"credenciales"|"municipio"}`. |
+| `DELETE` | `/voluntarios/sesion` | Voluntarios 🔑 | Cierra la sesión. |
+| `GET` | `/zonas/{cp}` | Registro | `{"servida": true|false, "municipio"}`: si hay voluntarios en ese código postal. |
+
+🔑 = cabecera `Authorization: Bearer <token>` con el token del inicio de sesión; si no vale, 401.
+Límite por IP: 10 pedidos/minuto, 5 inicios de sesión/minuto y 60 peticiones de voluntario/minuto (después, 429).
+
+```json
+{
+  "id": "3f2b…", "createdAt": "2026-11-19T10:15:00Z",
+  "text": "Una barra de pan y un litro de leche",
+  "name": "Carmen López", "phone": "612 345 678",
+  "postalCode": "28001", "street": "Calle Mayor 5, 2ºB",
+  "delivered": false, "deliveredAt": null
+}
+```
+
+Configuración (`appsettings.json` o variables de entorno):
+
+| Clave | Qué es |
+|---|---|
+| `Municipios` | Código de municipio (5 cifras al azar) → `Nombre` y `CodigosPostales` (una entrada de menos de 5 cifras vale como prefijo). |
+| `Voluntarios` | Lista de `Usuario`, `Contrasena` (hash) y `Municipios` en los que reparte. |
+| `DataDirectory` | Carpeta donde se guarda `pedidos.json`. Por defecto `GoMad.Server/datos`. |
+
+## Compilar y ejecutar
+
+Requisitos: .NET SDK 10 y los workloads de MAUI (`dotnet workload install maui-android maui-windows`).
+
+```powershell
+# 1. Servidor (http://localhost:8080)
+dotnet run --project GoMad.Server
+
+# 2. App, apuntando al servidor: en AppConfig.cs pon OrdersApiUrl =
+#      "https://<tu-tunel>/pedidos"      (túnel, ver abajo)
+#      "http://localhost:8080/pedidos"   (Windows)
+#      "http://10.0.2.2:8080/pedidos"    (emulador de Android)
+dotnet build MiPrimerProyecto -f net10.0-windows10.0.19041.0
+dotnet build MiPrimerProyecto -f net10.0-android -t:Run
+```
+
+Con `OrdersApiUrl` vacío la app funciona en **modo de prueba**: los pedidos se quedan en el propio teléfono y la
+pantalla de voluntarios muestra los de ese teléfono, sin código.
+
+### Exponer el servidor con un túnel (puerto 8080)
+
+1. Arranca el servidor: `dotnet run --project GoMad.Server` (escucha en `http://localhost:8080`).
+2. En la extensión del túnel, reenvía el **puerto 8080**. Para que el móvil entre sin iniciar sesión, pon la
+   visibilidad del puerto en **Public**.
+3. Abre en el navegador la URL HTTPS que te da: debe responder «GoMad: servidor de pedidos funcionando.»
+4. Pon esa URL terminada en `/pedidos` en `AppConfig.OrdersApiUrl` y recompila la app. Al ser HTTPS, funciona
+   en un móvil de verdad sin tocar `network_security_config.xml`.
+
+La app ya envía `X-Tunnel-Skip-AntiPhishing-Page` (salta la página de aviso de los túneles de VS Code) y el
+servidor toma la IP real de `X-Forwarded-For`, así que el límite de peticiones sigue siendo por persona.
+
+⚠ Con `dotnet run` el servidor arranca en modo Development, con las cuentas de prueba (contraseña `1234asdfASDF`).
+Si el túnel es público, cambia esas contraseñas: cualquiera que las conozca verá los pedidos de ese municipio.
+
+Un **móvil de verdad** no puede usar `localhost` ni `10.0.2.2`, y Android bloquea `http://` hacia otras
+direcciones. Para probar con un móvil usa el túnel de arriba o publica el servidor con HTTPS (o añade la IP del PC
+en `Platforms/Android/Resources/xml/network_security_config.xml` y arráncalo con `--urls http://0.0.0.0:8080`).
+
+iOS y Mac Catalyst solo se compilan en un Mac. Desde Windows (emparejado con un Mac) hay que añadir
+`-p:IncludeApple=true` y tener instalados los workloads `ios` y `maccatalyst`.
+
+El reconocimiento de voz usa el del propio sistema (CommunityToolkit.Maui `SpeechToText`). En Android
+necesita los servicios de voz de Google; en el emulador puede no estar disponible.
+
+## Pendiente antes de publicar
+
+- [ ] **Publicar el servidor** con HTTPS (Azure App Service, un VPS con Caddy/nginx…), poner su URL en
+      `OrdersApiUrl` y dar de alta voluntarios con contraseñas propias en `appsettings.json`. Hacer copias de seguridad de `datos/pedidos.json`.
+- [ ] **Teléfono de ayuda real** en `HelpPhoneNumber`.
+- [ ] **Identificador de la app**: `ApplicationId` en el `.csproj` sigue siendo `com.companyname.miprimerproyecto`.
+      Cambiarlo antes de la primera publicación (después ya no se puede sin perder las instalaciones).
+- [ ] **Texto legal de privacidad (RGPD)**: la casilla de aceptación existe, pero falta la política completa
+      (responsable, finalidad, plazo de conservación, derechos) revisada por alguien que sepa de protección de datos.
+- [ ] **App MAUI**: su pantalla de voluntarios sigue usando el código único antiguo (`X-Volunteer-Key`), que el
+      servidor ya no acepta. Hay que cambiarla al inicio de sesión con usuario, contraseña y municipio.
+- [ ] **Método de pago**: la opción del menú solo muestra «en desarrollo».
+- [ ] **Asignación de pedidos**: dos voluntarios pueden ir a por el mismo pedido. Un estado «Lo llevo yo»
+      evitaría viajes dobles.
+- [ ] **Pruebas automáticas**: no hay proyecto de tests. Lo primero: `UserProfile.Validate`/`FormatPhone`
+      y los endpoints del servidor (con `WebApplicationFactory`; `Program` ya es accesible para ello).

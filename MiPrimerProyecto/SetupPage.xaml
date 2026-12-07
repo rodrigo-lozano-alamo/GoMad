@@ -1,0 +1,137 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+             x:Class="GoMad.SetupPage"
+             Title="Tus datos">
+    <ScrollView>
+        <VerticalStackLayout Padding="24,24,24,40" Spacing="22" MaximumWidthRequest="640">
+
+            <Image Source="gomad_logo.png" HeightRequest="130" WidthRequest="130"
+                   SemanticProperties.Description="Logotipo de GoMad" />
+
+            <Label x:Name="TitleLabel" Text="¡Bienvenido a GoMad!" Style="{StaticResource Title}" />
+            <Label Text="Rellena tus datos una sola vez. Así los voluntarios sabrán dónde llevarte tu pedido."
+                   Style="{StaticResource Subtitle}" />
+
+            <!-- Datos -->
+            <Border Style="{StaticResource Card}">
+                <VerticalStackLayout Spacing="18">
+
+                    <VerticalStackLayout Spacing="8">
+                        <Label Text="Tu nombre" Style="{StaticResource FieldLabel}" />
+                        <Border Style="{StaticResource Field}">
+                            <Entry x:Name="NameEntry"
+                                   Placeholder="Ejemplo: Carmen López"
+                                   Keyboard="Text"
+                                   MaxLength="60"
+                                   ReturnType="Next"
+                                   SemanticProperties.Description="Tu nombre"
+                                   SemanticProperties.Hint="Escribe cómo te llamas para que el voluntario sepa a quién llevar el pedido" />
+                        </Border>
+                    </VerticalStackLayout>
+
+                    <VerticalStackLayout Spacing="8">
+                        <Label Text="Tu teléfono" Style="{StaticResource FieldLabel}" />
+                        <Border Style="{StaticResource Field}">
+                            <Entry x:Name="PhoneEntry"
+                                   Placeholder="Ejemplo: 612 345 678"
+                                   Keyboard="Telephone"
+                                   MaxLength="20"
+                                   ReturnType="Next"
+                                   SemanticProperties.Description="Tu teléfono"
+                                   SemanticProperties.Hint="Escribe el número en el que podemos llamarte" />
+                        </Border>
+                    </VerticalStackLayout>
+
+                    <VerticalStackLayout Spacing="8">
+                        <Label Text="Código postal" Style="{StaticResource FieldLabel}" />
+                        <Border Style="{StaticResource Field}">
+                            <Entry x:Name="PostalCodeEntry"
+                                   Placeholder="Ejemplo: 28001"
+                                   Keyboard="Numeric"
+                                   MaxLength="5"
+                                   ReturnType="Next"
+                                   SemanticProperties.Description="Código postal"
+                                   SemanticProperties.Hint="Cinco números" />
+                        </Border>
+                    </VerticalStackLayout>
+
+                    <VerticalStackLayout Spacing="8">
+                        <Label Text="Calle, número y piso" Style="{StaticResource FieldLabel}" />
+                        <Border Style="{StaticResource Field}">
+                            <Entry x:Name="StreetEntry"
+                                   Placeholder="Ejemplo: Calle Mayor 5, 2ºB"
+                                   Keyboard="Text"
+                                   MaxLength="120"
+                                   ReturnType="Done"
+                                   SemanticProperties.Description="Calle, número y piso"
+                                   SemanticProperties.Hint="Dirección donde vives" />
+                        </Border>
+                    </VerticalStackLayout>
+
+                    <Label x:Name="ErrorLabel"
+                           IsVisible="False"
+                           TextColor="{StaticResource Danger}"
+                           FontFamily="OpenSansSemibold" />
+                </VerticalStackLayout>
+            </Border>
+
+            <!-- Micrófono -->
+            <Border Style="{StaticResource Card}">
+                <VerticalStackLayout Spacing="14">
+                    <Label Text="🎤  Pedir hablando" Style="{StaticResource SectionTitle}" />
+                    <Label Text="Para pedir con la voz necesitamos usar el micrófono del teléfono. Solo lo usamos cuando tú pulses el botón de hablar."
+                           Style="{StaticResource Caption}" />
+                    <Button x:Name="MicPermissionButton"
+                            Text="Permitir el micrófono"
+                            Style="{StaticResource SecondaryButton}"
+                            Clicked="OnGrantMicPermission"
+                            SemanticProperties.Hint="Pide permiso para usar el micrófono" />
+                </VerticalStackLayout>
+            </Border>
+
+            <!-- Privacidad (solo la primera vez) -->
+            <Border x:Name="PrivacyCard" Style="{StaticResource Card}">
+                <Grid ColumnDefinitions="Auto,*" ColumnSpacing="12">
+                    <CheckBox x:Name="PrivacyCheck"
+                              Color="{StaticResource Primary}"
+                              Scale="1.5"
+                              VerticalOptions="Center"
+                              CheckedChanged="OnPrivacyCheckedChanged"
+                              SemanticProperties.Description="Acepto que GoMad guarde mis datos para traerme los pedidos" />
+                    <Label Grid.Column="1"
+                           Text="Acepto que GoMad guarde mi nombre, teléfono y dirección para traerme los pedidos. Solo los verán los voluntarios de GoMad."
+                           VerticalOptions="Center"
+                           AutomationProperties.IsInAccessibleTree="False">
+                        <Label.GestureRecognizers>
+                            <TapGestureRecognizer Tapped="OnPrivacyLabelTapped" />
+                        </Label.GestureRecognizers>
+                    </Label>
+                </Grid>
+            </Border>
+
+            <Button x:Name="ContinueButton"
+                    Text="Guardar y continuar"
+                    Clicked="OnContinueClicked"
+                    SemanticProperties.Hint="Guarda tus datos y abre la pantalla para hacer pedidos" />
+
+            <Button Text="📞  Llamar para pedir ayuda"
+                    Style="{StaticResource HelpButton}"
+                    Clicked="OnHelpCallClicked"
+                    SemanticProperties.Description="Llamar para pedir ayuda"
+                    SemanticProperties.Hint="Llama por teléfono a una persona de GoMad" />
+
+            <!-- Acceso de voluntarios: solo antes de registrarse como usuario -->
+            <VerticalStackLayout x:Name="VolunteerSection" Spacing="10" Margin="0,16,0,0">
+                <BoxView HeightRequest="1" />
+                <Label Text="¿Llevas pedidos a otras personas?"
+                       Style="{StaticResource Caption}"
+                       HorizontalTextAlignment="Center" />
+                <Button Text="🙋  Soy voluntario"
+                        Style="{StaticResource SecondaryButton}"
+                        Clicked="OnVolunteerClicked"
+                        SemanticProperties.Hint="Abre la lista de pedidos que hay que entregar. No hace falta rellenar los datos de arriba" />
+            </VerticalStackLayout>
+        </VerticalStackLayout>
+    </ScrollView>
+</ContentPage>

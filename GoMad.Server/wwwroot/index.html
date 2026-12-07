@@ -1,0 +1,280 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#174A3C">
+  <title>GoMad · Te llevamos la compra a casa</title>
+  <link rel="icon" href="logo.png">
+  <link rel="stylesheet" href="app.css">
+  <script src="app.js" defer></script>
+</head>
+<body>
+
+<!-- ═════════════ Barra superior con menú desplegable ═════════════ -->
+<header class="appbar">
+  <button type="button" class="brand" data-action="home" aria-label="GoMad, ir al inicio">
+    <img src="logo.png" alt="" width="44" height="44">
+    <span>GoMad</span>
+  </button>
+  <div class="menu-wrap">
+    <button type="button" id="menu-btn" class="menu-btn" aria-expanded="false" aria-controls="menu">
+      <span class="burger" aria-hidden="true"><span></span><span></span><span></span></span>
+      Menú
+    </button>
+    <nav id="menu" class="menu" hidden aria-label="Menú">
+      <button type="button" class="menu-item" data-action="edit-data" data-when="registered">👤  Mis datos</button>
+      <button type="button" class="menu-item" data-action="my-contacts" data-when="registered">➕  Mis contactos de emergencia</button>
+      <button type="button" class="menu-item" data-action="my-orders" data-when="registered">📋  Mis pedidos anteriores</button>
+      <button type="button" class="menu-item" data-action="payment" data-when="registered">💳  Añadir método de pago</button>
+      <button type="button" class="menu-item" id="voice-toggle" data-action="toggle-voice" data-when="registered"></button>
+      <!-- Solo antes de registrarse: así una persona mayor no entra aquí por error. -->
+      <button type="button" class="menu-item" data-action="volunteer" data-when="guest">🤝  Soy voluntario</button>
+      <button type="button" class="menu-item" data-action="helper" data-when="guest">🆘  Soy contacto de emergencias</button>
+    </nav>
+  </div>
+</header>
+
+<main id="app">
+
+  <!-- ═════════════ Tus datos (registro / Mis datos) ═════════════ -->
+  <section id="view-setup" class="view" hidden aria-labelledby="setup-title">
+    <button type="button" id="setup-back" class="btn btn-secondary back" data-action="back">←  Volver</button>
+    <img id="setup-logo" class="logo-big" src="logo.png" alt="Logotipo de GoMad">
+    <h1 id="setup-title" tabindex="-1">¡Bienvenido a GoMad!</h1>
+    <p id="setup-subtitle" class="subtitle">Rellena tus datos una sola vez. Así los voluntarios sabrán dónde llevarte tu pedido.</p>
+
+    <form id="setup-form" class="card stack" novalidate>
+      <div class="field">
+        <label for="name">Tu nombre</label>
+        <input id="name" name="name" autocomplete="name" maxlength="60" placeholder="Ejemplo: Carmen López">
+      </div>
+      <div class="field">
+        <label for="phone">Tu teléfono</label>
+        <input id="phone" name="phone" type="tel" autocomplete="tel" maxlength="20" placeholder="Ejemplo: 612 345 678">
+      </div>
+      <div class="field">
+        <label for="postal">Código postal</label>
+        <input id="postal" name="postal" inputmode="numeric" autocomplete="postal-code" maxlength="5" placeholder="Ejemplo: 28001">
+      </div>
+      <div class="field">
+        <label for="street">Calle, número y piso</label>
+        <input id="street" name="street" autocomplete="street-address" maxlength="120" placeholder="Ejemplo: Calle Mayor 5, 2ºB">
+      </div>
+
+      <label id="privacy-row" class="check">
+        <input id="privacy" type="checkbox">
+        <span>Acepto que GoMad guarde mi nombre, teléfono y dirección para traerme los pedidos. Solo los verán los voluntarios de GoMad.</span>
+      </label>
+
+      <p id="setup-error" class="error" role="alert" hidden></p>
+
+      <button id="setup-save" type="submit" class="btn btn-primary">Guardar y continuar</button>
+    </form>
+
+    <button type="button" class="btn btn-help" data-action="help">📞  Llamar para pedir ayuda</button>
+  </section>
+
+  <!-- ═════════════ Principal ═════════════ -->
+  <section id="view-main" class="view" hidden aria-labelledby="main-title">
+    <div class="greeting">
+      <h1 id="main-title" tabindex="-1">¡Hola!</h1>
+      <p class="caption">¿Qué necesitas hoy?</p>
+    </div>
+
+    <p id="delivery-address" class="address"></p>
+
+    <!-- Solicitudes de contacto de emergencia que esperan respuesta -->
+    <div id="main-requests" class="card stack notice" hidden>
+      <h2>📬  Quieren ser tu contacto de emergencia</h2>
+      <ul id="main-requests-list" class="list"></ul>
+    </div>
+
+    <div class="card mic-card">
+      <div class="mic-wrap">
+        <span class="pulse" aria-hidden="true"></span>
+        <button type="button" id="mic" class="mic">
+          <span class="mic-icon" aria-hidden="true">🎤</span>
+          <span id="mic-label">Hablar</span>
+        </button>
+      </div>
+      <p id="status" class="status" aria-live="polite"></p>
+      <p class="caption center">Por ejemplo: «Necesito una barra de pan, un litro de leche y mis medicinas de la farmacia».</p>
+    </div>
+
+    <div class="card stack">
+      <h2>📝  Tu pedido</h2>
+      <p id="live" class="live" hidden></p>
+      <label for="order" class="visually-hidden">Texto de tu pedido</label>
+      <textarea id="order" rows="4" maxlength="2000" placeholder="Aquí aparecerá lo que digas. También puedes escribirlo."></textarea>
+      <div class="row">
+        <button type="button" id="read-back" class="btn btn-secondary">🔊  Escuchar</button>
+        <button type="button" id="clear" class="btn btn-secondary">🗑  Borrar</button>
+      </div>
+      <button type="button" id="send" class="btn btn-primary btn-big">✔  Enviar pedido</button>
+    </div>
+
+    <button type="button" class="btn btn-help" data-action="help">📞  Llamar para pedir ayuda</button>
+  </section>
+
+  <!-- ═════════════ Mis pedidos ═════════════ -->
+  <section id="view-orders" class="view" hidden aria-labelledby="orders-title">
+    <button type="button" class="btn btn-secondary back" data-action="back">←  Volver</button>
+    <h1 id="orders-title" tabindex="-1">Mis pedidos</h1>
+    <p class="subtitle">Aquí están los pedidos que has hecho. Puedes volver a pedir lo mismo con un toque.</p>
+    <ul id="orders-list" class="list"></ul>
+    <p id="orders-empty" class="subtitle" hidden>Todavía no has hecho ningún pedido.</p>
+  </section>
+
+  <!-- ═════════════ Mis contactos de emergencia (persona que pide) ═════════════ -->
+  <section id="view-contacts" class="view" hidden aria-labelledby="contacts-title">
+    <button type="button" class="btn btn-secondary back" data-action="back">←  Volver</button>
+    <h1 id="contacts-title" tabindex="-1">Mis contactos de emergencia</h1>
+    <p class="subtitle">Un familiar, vecino o amigo al que podamos avisar si hace falta.</p>
+
+    <div class="card stack">
+      <h2>Tu identificador GoMad</h2>
+      <p id="my-id" class="big-id" aria-live="polite">…</p>
+      <p class="caption">Dale este identificador <strong>solo</strong> a la persona que quieres que sea tu contacto (por ejemplo, díctaselo por teléfono). Ella tiene que:</p>
+      <ol class="steps">
+        <li>Abrir GoMad en su propio móvil u ordenador (esta misma dirección web).</li>
+        <li>Pulsar <strong>Menú</strong>, arriba a la derecha.</li>
+        <li>Elegir <strong>«🆘 Soy contacto de emergencias»</strong>.</li>
+        <li>Escribir su nombre, su teléfono y <strong>tu identificador GoMad</strong>.</li>
+      </ol>
+      <p class="caption">Después te aparecerá su solicitud para que la aceptes. Acepta solo a personas que conozcas.</p>
+    </div>
+
+    <p id="contacts-status" class="caption center" aria-live="polite"></p>
+
+    <div id="contacts-pending-wrap" class="stack" hidden>
+      <h2>📬  Esperando tu respuesta</h2>
+      <ul id="contacts-pending" class="list"></ul>
+    </div>
+
+    <div class="stack">
+      <h2>✅  Tus contactos</h2>
+      <ul id="contacts-accepted" class="list"></ul>
+      <p id="contacts-empty" class="caption" hidden>Todavía no tienes ningún contacto de emergencia.</p>
+    </div>
+  </section>
+
+  <!-- ═════════════ Soy contacto de emergencias (familiar / vecino) ═════════════ -->
+  <section id="view-helper" class="view" hidden aria-labelledby="helper-title">
+    <button type="button" class="btn btn-secondary back" data-action="back">←  Volver</button>
+    <h1 id="helper-title" tabindex="-1">🆘  Soy contacto de emergencias</h1>
+    <p class="subtitle">¿Eres familiar, vecino o amigo de alguien que usa GoMad? Escribe tus datos para ser su contacto de emergencia.</p>
+
+    <form id="helper-form" class="card stack" novalidate>
+      <div class="field">
+        <label for="helper-name">Tu nombre</label>
+        <input id="helper-name" autocomplete="name" maxlength="60" placeholder="Ejemplo: Ana López">
+      </div>
+      <div class="field">
+        <label for="helper-phone">Tu teléfono</label>
+        <input id="helper-phone" type="tel" autocomplete="tel" maxlength="20" placeholder="Ejemplo: 612 345 678">
+      </div>
+      <div class="field">
+        <label for="helper-id">Identificador GoMad de la persona</label>
+        <input id="helper-id" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="12" placeholder="8 letras y números, ejemplo: 7KQ4-X9PA">
+        <span class="caption">La persona lo ve en su app, en Menú → «Mis contactos de emergencia».</span>
+      </div>
+      <p id="helper-error" class="error" role="alert" hidden></p>
+      <button type="submit" id="helper-send" class="btn btn-primary">Enviar solicitud</button>
+    </form>
+
+    <div id="helper-requests-wrap" class="stack" hidden>
+      <h2>Tus solicitudes</h2>
+      <ul id="helper-requests" class="list"></ul>
+    </div>
+
+    <div class="card stack">
+      <h2>¿Cómo funciona?</h2>
+      <ol class="steps">
+        <li>Escribes tu nombre, tu teléfono y el identificador GoMad de la persona a la que quieres ayudar.</li>
+        <li>La persona ve tu solicitud en su pantalla.</li>
+        <li>Cuando la acepta, quedas como su contacto de emergencia.</li>
+        <li>Los voluntarios que le lleven un pedido verán tu teléfono por si necesitan avisarte.</li>
+      </ol>
+    </div>
+  </section>
+
+  <!-- ═════════════ Método de pago (en desarrollo) ═════════════ -->
+  <section id="view-payment" class="view" hidden aria-labelledby="payment-title">
+    <button type="button" class="btn btn-secondary back" data-action="back">←  Volver</button>
+    <h1 id="payment-title" tabindex="-1">💳  Método de pago</h1>
+    <div class="card stack center">
+      <p class="dev-icon" aria-hidden="true">🚧</p>
+      <h2>Estamos preparando esta parte</h2>
+      <p>Muy pronto podrás añadir una tarjeta u otra forma de pago para tus pedidos.</p>
+      <p class="caption">Mientras tanto, paga al voluntario cuando te lleve el pedido, como siempre.</p>
+    </div>
+  </section>
+
+  <!-- ═════════════ Voluntarios: iniciar sesión ═════════════ -->
+  <section id="view-volunteer-login" class="view" hidden aria-labelledby="vol-login-title">
+    <button type="button" class="btn btn-secondary back" data-action="back">←  Volver</button>
+    <h1 id="vol-login-title" tabindex="-1">🤝  Acceso de voluntarios</h1>
+    <p class="subtitle">Entra con el usuario y la contraseña que te ha dado GoMad.</p>
+    <form id="vol-login-form" class="card stack" novalidate>
+      <div class="field">
+        <label for="vol-user">Usuario</label>
+        <input id="vol-user" type="email" autocomplete="username" maxlength="100">
+      </div>
+      <div class="field">
+        <label for="vol-password">Contraseña</label>
+        <input id="vol-password" type="password" autocomplete="current-password" maxlength="100">
+      </div>
+      <div class="field">
+        <label for="vol-municipality">Código de municipio</label>
+        <input id="vol-municipality" inputmode="numeric" autocomplete="off" maxlength="5">
+        <span class="caption">Te lo da GoMad. Solo verás los pedidos de ese municipio.</span>
+      </div>
+      <p id="vol-login-error" class="error" role="alert" hidden></p>
+      <button type="submit" id="vol-login-send" class="btn btn-primary">Entrar</button>
+    </form>
+  </section>
+
+  <!-- ═════════════ Voluntarios: pedidos ═════════════ -->
+  <section id="view-volunteer" class="view" hidden aria-labelledby="vol-title">
+    <button type="button" class="btn btn-secondary back" data-action="back">←  Volver</button>
+    <h1 id="vol-title" tabindex="-1">¡Bienvenido, voluntario!</h1>
+    <p id="vol-who" class="caption center"></p>
+    <p class="subtitle">Pedidos pendientes de llevar a casa de cada persona.</p>
+    <p id="vol-source" class="caption center" aria-live="polite"></p>
+    <div class="row">
+      <button type="button" id="vol-refresh" class="btn btn-secondary">🔄  Actualizar</button>
+      <button type="button" class="btn btn-secondary" data-action="volunteer-exit">Cerrar sesión</button>
+    </div>
+
+    <!-- Ruta para entregar todos (solo con 2 o más pedidos) -->
+    <div id="vol-route" class="card stack" hidden>
+      <a id="vol-route-link" class="btn btn-primary btn-big" target="_blank" rel="noopener noreferrer"></a>
+      <p id="vol-route-note" class="caption"></p>
+      <ol id="vol-route-stops" class="steps"></ol>
+    </div>
+    <ul id="vol-list" class="list"></ul>
+    <p id="vol-empty" class="subtitle" hidden>No hay pedidos pendientes. ¡Buen trabajo!</p>
+  </section>
+
+</main>
+
+<!-- Ventana de confirmación / aviso / código -->
+<dialog id="dialog" aria-labelledby="dialog-title" aria-describedby="dialog-message">
+  <form method="dialog" class="stack">
+    <h2 id="dialog-title"></h2>
+    <p id="dialog-message"></p>
+    <div id="dialog-input-wrap" class="field" hidden>
+      <label for="dialog-input" class="visually-hidden">Código</label>
+      <input id="dialog-input" autocomplete="off" maxlength="64">
+    </div>
+    <div class="dialog-buttons">
+      <button id="dialog-ok" value="ok" class="btn btn-primary"></button>
+      <button id="dialog-cancel" value="cancel" class="btn btn-secondary"></button>
+    </div>
+  </form>
+</dialog>
+
+<noscript><p class="error">Para usar GoMad hay que activar JavaScript en el navegador.</p></noscript>
+</body>
+</html>

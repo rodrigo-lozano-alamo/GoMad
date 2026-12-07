@@ -1,0 +1,67 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+             xmlns:services="clr-namespace:GoMad.Services"
+             x:Class="GoMad.VolunteerPage"
+             Title="Voluntarios">
+    <RefreshView x:Name="Refresher" Refreshing="OnRefreshing">
+        <CollectionView x:Name="OrdersList" SelectionMode="None" Margin="20,0">
+            <CollectionView.Header>
+                <VerticalStackLayout Spacing="8" Padding="0,24,0,18">
+                    <Image Source="gomad_logo.png" HeightRequest="90" WidthRequest="90"
+                           SemanticProperties.Description="Logotipo de GoMad" />
+                    <Label Text="¡Bienvenido, voluntario!" Style="{StaticResource Title}" />
+                    <Label Text="Pedidos pendientes de llevar a casa de cada persona. Desliza hacia abajo para actualizar."
+                           Style="{StaticResource Subtitle}" />
+                    <Label x:Name="SourceLabel" Style="{StaticResource Caption}" HorizontalTextAlignment="Center" />
+                    <Button x:Name="ExitButton"
+                            Text="Salir de voluntarios"
+                            Style="{StaticResource SecondaryButton}"
+                            Clicked="OnExitClicked"
+                            SemanticProperties.Hint="Olvida el código de voluntario en este teléfono y vuelve a la pantalla de inicio" />
+                </VerticalStackLayout>
+            </CollectionView.Header>
+            <CollectionView.ItemsLayout>
+                <LinearItemsLayout Orientation="Vertical" ItemSpacing="14" />
+            </CollectionView.ItemsLayout>
+            <CollectionView.EmptyView>
+                <Label x:Name="EmptyLabel" Text="No hay pedidos pendientes. ¡Buen trabajo!"
+                       Style="{StaticResource Subtitle}" Margin="0,40" />
+            </CollectionView.EmptyView>
+            <CollectionView.ItemTemplate>
+                <DataTemplate x:DataType="services:Order">
+                    <Border Style="{StaticResource Card}" Margin="0,0,0,4">
+                        <VerticalStackLayout Spacing="10">
+                            <Label Text="{Binding NameDisplay, StringFormat='👤 {0}'}" Style="{StaticResource SectionTitle}" />
+                            <Label Text="{Binding Text}" FontSize="22" FontFamily="OpenSansSemibold" />
+                            <Label Text="{Binding AddressDisplay, StringFormat='📍 {0}'}" Style="{StaticResource Caption}" />
+                            <Label Text="{Binding CreatedAtDisplay, StringFormat='🕒 {0}'}" Style="{StaticResource Caption}" />
+                            <Grid ColumnDefinitions="*,*" ColumnSpacing="10">
+                                <Button Text="🗺  Cómo llegar"
+                                        Style="{StaticResource SecondaryButton}"
+                                        FontSize="18"
+                                        Clicked="OnDirectionsClicked"
+                                        CommandParameter="{Binding .}"
+                                        SemanticProperties.Hint="Abre el mapa con la dirección de entrega" />
+                                <Button Grid.Column="1"
+                                        Text="📞  Llamar"
+                                        Style="{StaticResource SecondaryButton}"
+                                        FontSize="18"
+                                        Clicked="OnCallClicked"
+                                        CommandParameter="{Binding .}"
+                                        SemanticProperties.Hint="Llama a la persona que ha hecho el pedido" />
+                            </Grid>
+                            <Button Text="✔  Marcar como entregado"
+                                    Clicked="OnDeliveredClicked"
+                                    CommandParameter="{Binding .}"
+                                    SemanticProperties.Hint="Quita el pedido de la lista de pendientes" />
+                        </VerticalStackLayout>
+                    </Border>
+                </DataTemplate>
+            </CollectionView.ItemTemplate>
+            <CollectionView.Footer>
+                <BoxView HeightRequest="32" BackgroundColor="Transparent" />
+            </CollectionView.Footer>
+        </CollectionView>
+    </RefreshView>
+</ContentPage>

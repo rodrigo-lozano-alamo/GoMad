@@ -1,31 +1,25 @@
-# Generated .gitignore for .NET projects
-
-# Build Folders
+# Compilación
 bin/
 obj/
-
-# Rider/IDE
-.idea/
-.vs/
-
-# User files
 *.user
 *.suo
-*.userprefs
+.vs/
+.vscode/*
+!.vscode/extensions.json
 
-# Logs
-*.log
+# Datos reales de pedidos del servidor (contienen datos personales)
+GoMad.Server/datos/
 
-# Binaries
-*.exe
-*.dll
-*.pdb
+# Restos de MSBuild cuando faltan workloads
+*.Backup.tmp
 
-# Publish
-publish/
+# Android / iOS
+*.apk
+*.aab
+*.ipa
+*.keystore
+*.jks
 
-# Static web assets caches
-*.cache
-
-# Windows metadata copied into WSL
-*.Zone.Identifier
+# Sistema
+.DS_Store
+Thumbs.db
