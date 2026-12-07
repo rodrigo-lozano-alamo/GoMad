@@ -388,7 +388,7 @@ $("setup-form").addEventListener("submit", async (e) => {
   const zone = await api(`zonas/${encodeURIComponent(profile.postalCode)}`);
   $("setup-save").disabled = false;
   if (zone?.ok && (await zone.json()).servida === false)
-    return setupError(`Todavía no tenemos voluntarios en el código postal ${profile.postalCode}. Llama al teléfono de ayuda y te diremos cuándo llegamos.`, "postal");
+    return setupError("GoMad todavía no está disponible en tu municipio. Revisa que el código postal sea correcto.", "postal");
 
   if (!writeJson(KEYS.profile, profile))
     return setupError("Este navegador no deja guardar datos (¿modo privado?). Prueba en una ventana normal.");
@@ -672,7 +672,7 @@ $("send").addEventListener("click", async () => {
   if (result === "failed" || result === "invalid" || result === "too-many") {
     const failed =
       result === "too-many" ? "Se han enviado muchos pedidos seguidos. Espera un minuto y vuelve a intentarlo."
-      : result === "invalid" ? "Hay algún dato que no es correcto. Revisa «Mis datos» en el menú y vuelve a intentarlo."
+      : result === "invalid" ? (lastRejection || "Hay algún dato que no es correcto. Revisa «Mis datos» en el menú y vuelve a intentarlo.")
       : "No se ha podido enviar. Inténtalo otra vez. Si sigue sin funcionar, toca «Llamar para pedir ayuda».";
     speaker.speak(failed);
     await ask({ title: "No se ha podido enviar", message: failed });
@@ -730,6 +730,8 @@ function createOrder(text, p) {
   };
 }
 
+let lastRejection = null;
+
 /** "sent" | "offline" | "invalid" | "too-many" */
 async function postOrder(order) {
   const body = JSON.stringify({
@@ -741,6 +743,11 @@ async function postOrder(order) {
   if (!response) return "offline";
   if (response.ok) return "sent";
   if (response.status === 400) return "invalid";
+  if (response.status === 422) {
+    // Zona no servida o producto excluido (tabaco, lotería, receta…): el servidor explica el motivo.
+    lastRejection = (await response.json().catch(() => ({}))).mensaje || null;
+    return "invalid";
+  }
   if (response.status === 429) return "too-many";
   return "offline"; // Servidor caído o túnel cerrado: se reintentará.
 }
@@ -1069,7 +1076,8 @@ async function fetchPending() {
   const orders = await response.json();
   return {
     status: "ok",
-    orders: orders.filter((o) => !o.delivered).sort((a, b) => b.createdAt.localeCompare(a.createdAt)),
+    // El servidor ya los ordena: primero los que lleva este voluntario y luego los que más llevan esperando.
+    orders: orders.filter((o) => !o.delivered),
   };
 }
 
@@ -1193,7 +1201,9 @@ function routeOrder(orders) {
   });
 }
 
-function renderRoute(orders) {
+function renderRoute(allOrders) {
+  // Solo los que lleva este voluntario: de los demás no se ve la dirección hasta pulsar «Lo llevo yo».
+  const orders = allOrders.filter((o) => o.mine && o.street);
   const box = $("vol-route");
   box.hidden = orders.length < 2;
   if (box.hidden) return;
@@ -1223,13 +1233,16 @@ function renderVolunteerOrders(orders) {
   renderRoute(orders);
 
   $("vol-list").replaceChildren(...orders.map((o) => {
+    if (!o.mine) return availableOrderCard(o);
     const name = o.name?.trim() || "Sin nombre";
-    const address = `${o.street} · CP ${o.postalCode}`;
+    const address = `${o.street}${o.floor ? ", " + o.floor : ""} · CP ${o.postalCode}`;
     const li = el("li", "card");
     li.append(
+      el("p", "badge", "🙋 Lo llevas tú"),
       el("h2", null, `👤 ${name}`),
       el("p", "order-text strong", o.text),
       el("p", "caption", `📍 ${address}`),
+      ...(o.directions ? [el("p", "caption", `🧭 ${o.directions}`)] : []),
       el("p", "caption", `📞 ${formatPhone(o.phone)}`),
       el("p", "caption", `🕒 ${formatDate(o.createdAt)}`),
     );
@@ -1256,9 +1269,41 @@ function renderVolunteerOrders(orders) {
     }
 
     const done = button("✔  Marcar como entregado", "btn btn-primary", () => markDelivered(o, name, address, li, done));
-    li.append(done);
+    li.append(done, button("↩  Ya no puedo llevarlo", "btn btn-secondary", () => volunteerAction(o, "soltar",
+      "¿Dejas este pedido?", "Volverá a la lista para que lo lleve otro voluntario.")));
     return li;
   }));
+}
+
+/** Pedido que nadie ha cogido: solo la lista de la compra y la zona, hasta que alguien pulse «Lo llevo yo». */
+function availableOrderCard(o) {
+  const li = el("li", "card");
+  li.append(
+    el("p", "order-text strong", o.text),
+    el("p", "caption", `📍 CP ${o.postalCode}`),
+    el("p", "caption", `🕒 ${formatDate(o.createdAt)}${o.hoursWaiting >= 24 ? ` · ⚠ lleva ${o.hoursWaiting} horas esperando` : ""}`),
+    ...(o.containsAlcohol ? [el("p", "caption", "🍷 Lleva alcohol: solo voluntarios mayores de edad")] : []),
+    button("🙋  Lo llevo yo", "btn btn-primary", () => volunteerAction(o, "aceptar",
+      "¿Llevas tú este pedido?", "Verás el nombre, el teléfono y la dirección de la persona, y ella verá tu nombre.")),
+  );
+  return li;
+}
+
+/** «Lo llevo yo» (aceptar) o «Ya no puedo llevarlo» (soltar). */
+async function volunteerAction(order, action, title, message) {
+  if (!(await ask({ title, message, ok: "Sí", cancel: "No" }))) return;
+  const response = await api(`${CONFIG.ordersApi}/${encodeURIComponent(order.id)}/${action}`, {
+    method: "POST",
+    headers: authHeaders(),
+  });
+  if (response?.status === 401) return sessionExpired();
+  if (response && !response.ok) {
+    const { mensaje } = await response.json().catch(() => ({}));
+    await ask({ title: "No se ha podido", message: mensaje || "Inténtalo otra vez en un momento." });
+  } else if (!response) {
+    await ask({ title: "Sin conexión", message: "No hay conexión con GoMad. Inténtalo otra vez en un momento." });
+  }
+  await refreshVolunteer();
 }
 
 let currentVolunteerOrders = [];

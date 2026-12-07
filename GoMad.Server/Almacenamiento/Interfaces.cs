@@ -18,12 +18,22 @@ public interface IOrderStore
     /// <summary>Un pedido, o null si no existe.</summary>
     Task<Order?> GetAsync(Guid id);
 
-    /// <summary>Cambia el estado de entrega. Devuelve el pedido actualizado o null si no existe.</summary>
-    Task<Order?> SetDeliveredAsync(Guid id, bool delivered);
+    /// <summary>
+    /// Cambia un pedido de forma atómica: lee el pedido, llama a <paramref name="change"/> (una regla de
+    /// <see cref="OrderLifecycle"/>) y guarda el resultado, todo dentro de un bloqueo o una transacción. Así, si dos
+    /// voluntarios pulsan «Lo llevo yo» a la vez, solo uno se lo queda. <paramref name="change"/> puede ejecutarse más
+    /// de una vez (Firestore reintenta las transacciones), así que no debe tener efectos secundarios.
+    /// Devuelve el cambio aplicado, o <c>Fail(OrderError.NotFound)</c> si el pedido no existe.
+    /// </summary>
+    Task<OrderChange> UpdateAsync(Guid id, Func<Order, OrderChange> change);
+
+    /// <summary>Borra todos los pedidos hechos con esta clave de dispositivo («Borrar mis datos»). Devuelve cuántos.</summary>
+    Task<int> DeleteByClientKeyHashAsync(string clientKeyHash);
 
     /// <summary>
     /// Plazo de conservación (RGPD): borra los pedidos entregados antes de <paramref name="deliveredBefore"/> y los
-    /// que nadie entregó creados antes de <paramref name="pendingCreatedBefore"/>. Devuelve cuántos ha borrado.
+    /// que nadie entregó (pendientes o cancelados) creados antes de <paramref name="pendingCreatedBefore"/>.
+    /// Devuelve cuántos ha borrado. Hoy no se usa: el historial se guarda mientras la cuenta exista (pregunta S7).
     /// </summary>
     Task<int> DeleteExpiredAsync(DateTime deliveredBefore, DateTime pendingCreatedBefore);
 

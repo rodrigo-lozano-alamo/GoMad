@@ -5,8 +5,15 @@ namespace GoMad;
 /// </summary>
 public static class AppConfig
 {
-    /// <summary>Teléfono al que llama el botón de ayuda. Cambiar por el número real.</summary>
-    public const string HelpPhoneNumber = "+34123456789";
+    /// <summary>
+    /// Teléfono al que llama el botón «Llamar para pedir ayuda» (dudas sobre la app, incidencias y quejas; nunca
+    /// emergencias, que van al 112). Decisión del equipo (pregunta 8.1): de momento NO hay teléfono de ayuda y el botón
+    /// no aparece. Cuando el ayuntamiento confirme uno (por ejemplo, el del coordinador de voluntarios), ponerlo aquí.
+    /// </summary>
+    public const string HelpPhoneNumber = "";
+
+    /// <summary>¿Se enseña el botón «Llamar para pedir ayuda»?</summary>
+    public static bool HasHelpPhone => !string.IsNullOrWhiteSpace(HelpPhoneNumber);
 
     /// <summary>
     /// Dirección del servidor de pedidos (proyecto GoMad.Server) cuando se compila en Debug (pruebas).

@@ -7,6 +7,8 @@ Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "MiPrimerProyecto", "MiPrime
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "GoMad.Server", "GoMad.Server\GoMad.Server.csproj", "{56C3AB72-131A-4097-BE53-2F4468ECB159}"
 EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "GoMad.Server.Tests", "GoMad.Server.Tests\GoMad.Server.Tests.csproj", "{C8A8A42E-C213-47E5-B3B6-C6448A23BCB9}"
+EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
 		Debug|Any CPU = Debug|Any CPU
@@ -41,6 +43,18 @@ Global
 		{56C3AB72-131A-4097-BE53-2F4468ECB159}.Release|x64.Build.0 = Release|Any CPU
 		{56C3AB72-131A-4097-BE53-2F4468ECB159}.Release|x86.ActiveCfg = Release|Any CPU
 		{56C3AB72-131A-4097-BE53-2F4468ECB159}.Release|x86.Build.0 = Release|Any CPU
+		{C8A8A42E-C213-47E5-B3B6-C6448A23BCB9}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{C8A8A42E-C213-47E5-B3B6-C6448A23BCB9}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{C8A8A42E-C213-47E5-B3B6-C6448A23BCB9}.Debug|x64.ActiveCfg = Debug|Any CPU
+		{C8A8A42E-C213-47E5-B3B6-C6448A23BCB9}.Debug|x64.Build.0 = Debug|Any CPU
+		{C8A8A42E-C213-47E5-B3B6-C6448A23BCB9}.Debug|x86.ActiveCfg = Debug|Any CPU
+		{C8A8A42E-C213-47E5-B3B6-C6448A23BCB9}.Debug|x86.Build.0 = Debug|Any CPU
+		{C8A8A42E-C213-47E5-B3B6-C6448A23BCB9}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{C8A8A42E-C213-47E5-B3B6-C6448A23BCB9}.Release|Any CPU.Build.0 = Release|Any CPU
+		{C8A8A42E-C213-47E5-B3B6-C6448A23BCB9}.Release|x64.ActiveCfg = Release|Any CPU
+		{C8A8A42E-C213-47E5-B3B6-C6448A23BCB9}.Release|x64.Build.0 = Release|Any CPU
+		{C8A8A42E-C213-47E5-B3B6-C6448A23BCB9}.Release|x86.ActiveCfg = Release|Any CPU
+		{C8A8A42E-C213-47E5-B3B6-C6448A23BCB9}.Release|x86.Build.0 = Release|Any CPU
 	EndGlobalSection
 	GlobalSection(SolutionProperties) = preSolution
 		HideSolutionNode = FALSE

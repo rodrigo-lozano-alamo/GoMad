@@ -24,11 +24,16 @@ public partial class SetupPage : ContentPage
         PhoneEntry.Text = profile.Phone;
         PostalCodeEntry.Text = profile.PostalCode;
         StreetEntry.Text = profile.Street;
+        FloorEntry.Text = profile.Floor;
+        DirectionsEntry.Text = profile.Directions;
 
         NameEntry.Completed += (_, _) => PhoneEntry.Focus();
         PhoneEntry.Completed += (_, _) => PostalCodeEntry.Focus();
         PostalCodeEntry.Completed += (_, _) => StreetEntry.Focus();
-        StreetEntry.Completed += (_, _) => OnContinueClicked(ContinueButton, EventArgs.Empty);
+        StreetEntry.Completed += (_, _) => FloorEntry.Focus();
+        FloorEntry.Completed += (_, _) => DirectionsEntry.Focus();
+        DirectionsEntry.Completed += (_, _) => OnContinueClicked(ContinueButton, EventArgs.Empty);
+        HelpButton.IsVisible = AppConfig.HasHelpPhone;
 
         if (isEditing)
         {
@@ -48,7 +53,7 @@ public partial class SetupPage : ContentPage
         if (AppConfig.PrivacyPolicyUrl is not { } url)
         {
             await DisplayAlertAsync("Política de privacidad",
-                "La política de privacidad está en la web de GoMad. Si tienes dudas, llama para pedir ayuda.", "Entendido");
+                "La política de privacidad está en la web de GoMad.", "Entendido");
             return;
         }
         try
@@ -81,7 +86,7 @@ public partial class SetupPage : ContentPage
         if (!deleted)
         {
             await DisplayAlertAsync("No se ha podido borrar",
-                "No hay conexión con GoMad. Inténtalo otra vez en un momento o llama para pedir ayuda.", "Entendido");
+                "No hay conexión con GoMad. Inténtalo otra vez en un momento.", "Entendido");
             return;
         }
 
@@ -98,6 +103,8 @@ public partial class SetupPage : ContentPage
     }
 
     async void OnVolunteerClicked(object? sender, EventArgs e) => await VolunteerPage.OpenAsync(this);
+
+    async void OnEmergencyContactClicked(object? sender, EventArgs e) => await Navigation.PushAsync(new ContactRequestPage());
 
     protected override async void OnAppearing()
     {
@@ -156,7 +163,11 @@ public partial class SetupPage : ContentPage
             NameEntry.Text ?? string.Empty,
             PhoneEntry.Text ?? string.Empty,
             PostalCodeEntry.Text ?? string.Empty,
-            StreetEntry.Text ?? string.Empty).Normalized();
+            StreetEntry.Text ?? string.Empty)
+        {
+            Floor = FloorEntry.Text ?? string.Empty,
+            Directions = DirectionsEntry.Text ?? string.Empty,
+        }.Normalized();
 
         if (profile.Validate() is { } problem)
         {
@@ -174,6 +185,25 @@ public partial class SetupPage : ContentPage
 
         isSaving = true;
         ErrorLabel.IsVisible = false;
+        try
+        {
+            // Durante el piloto solo se admiten los códigos postales de Galapagar (pregunta S6). Si no hay conexión se
+            // deja seguir: el servidor lo comprobará al enviar el pedido.
+            ContinueButton.IsEnabled = false;
+            if (await OrderService.CheckZoneAsync(profile.PostalCode) is { Servida: false } zone)
+            {
+                ShowError(zone.Mensaje ?? "GoMad todavía no está disponible en tu municipio. Revisa que el código postal sea correcto.");
+                PostalCodeEntry.Focus();
+                return;
+            }
+        }
+        finally
+        {
+            ContinueButton.IsEnabled = true;
+            isSaving = false;
+        }
+
+        isSaving = true;
         profile.Save();
 
         if (isEditing)
@@ -199,6 +229,8 @@ public partial class SetupPage : ContentPage
         ProfileField.Name => NameEntry,
         ProfileField.Phone => PhoneEntry,
         ProfileField.PostalCode => PostalCodeEntry,
+        ProfileField.Floor => FloorEntry,
+        ProfileField.Directions => DirectionsEntry,
         _ => StreetEntry,
     };
 

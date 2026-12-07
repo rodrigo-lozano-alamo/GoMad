@@ -33,7 +33,7 @@ public partial class VolunteerLoginPage : ContentPage
         }
 
         SetBusy(true);
-        var (status, session) = await OrderService.LoginVolunteerAsync(user, password, municipality);
+        var (status, session) = await VolunteerService.LoginAsync(user, password, municipality);
         SetBusy(false);
 
         switch (status)

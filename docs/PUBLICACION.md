@@ -69,7 +69,7 @@ dotnet publish MiPrimerProyecto -f net10.0-ios -c Release -p:IncludeApple=true `
       fines publicitarios, no hay rastreo y van cifrados (HTTPS).
       El audio **no** lo recoge GoMad: lo transcribe el sistema del teléfono.
 - [x] **Borrar mis datos** en la app y en la web («Mis datos», abajo): borra los pedidos del servidor y todo lo
-      guardado en el teléfono. Los pedidos además se borran solos a los 30 días.
+      guardado en el teléfono. El historial se guarda mientras se use GoMad (pregunta S7).
 
 ### Ficha de la tienda
 - [ ] Icono 512×512 (Play) / 1024×1024 (Apple), sin transparencia. Partid de `imagenes/`.

@@ -2,15 +2,19 @@ namespace GoMad.Server;
 
 /// <summary>
 /// Sección "Privacidad" de appsettings.json: cuánto tiempo se guardan los datos (principio de limitación del plazo
-/// de conservación del RGPD). ⚠ Si se cambian estos números, hay que cambiarlos también en wwwroot/privacidad.html.
+/// de conservación del RGPD). ⚠ Si se cambian, hay que cambiarlos también en wwwroot/privacidad.html.
+///
+/// Decisión del equipo (pregunta S7 y 10.2): el historial de pedidos se guarda MIENTRAS LA CUENTA EXISTA, para que la
+/// persona pueda consultarlo; se borra entero con «Borrar mis datos». Por eso los dos plazos de pedidos valen 0
+/// (= no se borran solos). Las solicitudes de contacto rechazadas sí se borran a los 30 días.
 /// </summary>
 public sealed class RetentionOptions
 {
-    /// <summary>Días que se guarda un pedido después de entregarlo (por si hay alguna incidencia o reclamación).</summary>
-    public int DiasPedidosEntregados { get; set; } = 30;
+    /// <summary>Días que se guarda un pedido después de entregarlo. 0 = mientras exista la cuenta.</summary>
+    public int DiasPedidosEntregados { get; set; }
 
-    /// <summary>Días que se guarda un pedido que nadie llegó a entregar, contados desde que se hizo.</summary>
-    public int DiasPedidosSinEntregar { get; set; } = 30;
+    /// <summary>Días que se guarda un pedido que nadie entregó (pendiente o cancelado). 0 = mientras exista la cuenta.</summary>
+    public int DiasPedidosSinEntregar { get; set; }
 
     /// <summary>Días que se guarda una solicitud de contacto de emergencia rechazada.</summary>
     public int DiasSolicitudesRechazadas { get; set; } = 30;
@@ -47,9 +51,17 @@ public sealed class RetentionService(
     public async Task RunOnceAsync()
     {
         var now = DateTime.UtcNow;
-        var deletedOrders = await orders.DeleteExpiredAsync(
-            now.AddDays(-options.DiasPedidosEntregados), now.AddDays(-options.DiasPedidosSinEntregar));
-        var deletedRequests = await contacts.DeleteRejectedBeforeAsync(now.AddDays(-options.DiasSolicitudesRechazadas));
+        int deletedOrders = 0;
+        if (options.DiasPedidosEntregados > 0 || options.DiasPedidosSinEntregar > 0)
+        {
+            // 0 en uno de los dos = ese tipo no se borra (fecha mínima: nada es anterior).
+            static DateTime Before(DateTime now, int days) => days > 0 ? now.AddDays(-days) : DateTime.MinValue;
+            deletedOrders = await orders.DeleteExpiredAsync(
+                Before(now, options.DiasPedidosEntregados), Before(now, options.DiasPedidosSinEntregar));
+        }
+        var deletedRequests = options.DiasSolicitudesRechazadas > 0
+            ? await contacts.DeleteRejectedBeforeAsync(now.AddDays(-options.DiasSolicitudesRechazadas))
+            : 0;
         if (deletedOrders + deletedRequests > 0)
             logger.LogInformation("Plazo de conservación: borrados {Pedidos} pedidos y {Solicitudes} solicitudes de contacto.",
                 deletedOrders, deletedRequests);

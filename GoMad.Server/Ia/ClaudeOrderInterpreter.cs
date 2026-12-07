@@ -35,7 +35,7 @@ public sealed class ClaudeOrderInterpreter(AnthropicClient client, AiOptions opt
 
     // Instrucciones fijas (no cambian entre peticiones: así la API puede reutilizarlas en caché y sale más barato).
     const string SystemPrompt = """
-        Trabajas para GoMad, un servicio de voluntarios que lleva la compra y las medicinas a casa de personas mayores
+        Trabajas para GoMad, un servicio de voluntarios que lleva la compra a casa de personas mayores
         o con movilidad reducida en España. La persona pulsa un botón, habla al móvil y el reconocimiento de voz del
         teléfono convierte lo que dice en texto. Tú recibes ese texto y decides qué quería.
 
@@ -46,7 +46,8 @@ public sealed class ClaudeOrderInterpreter(AnthropicClient client, AiOptions opt
         - Muchas veces la gente pulsa el botón sin querer, se arrepiente («ay, me he equivocado», «nada, nada»), saluda,
           habla con otra persona de la casa o solo prueba el micrófono. En esos casos NO es un pedido.
         - Si se corrige a sí misma («dos litros de leche, no, mejor uno»), quédate con lo último que dijo.
-        - Lo normal es que pida comida, productos de limpieza o de higiene, o medicinas de la farmacia.
+        - Lo normal es que pida comida, productos de limpieza o de higiene, o productos de farmacia sin receta. No
+          decidas tú si algo se puede pedir: GoMad lo comprueba después. Apunta todo lo que pida.
         - Cuando no esté claro si quiere pedir algo (por ejemplo, una frase a medias), el tipo es "dudoso".
         - Las personas mayores hablan de forma coloquial: «una barrita», «un cuartito de jamón», «lo de la tensión».
           Mantén sus palabras cuando no sepas a qué producto exacto se refieren; el voluntario lo aclarará al llamar.
@@ -62,13 +63,16 @@ public sealed class ClaudeOrderInterpreter(AnthropicClient client, AiOptions opt
         - respuesta: una frase corta, cálida y sencilla para leerle en voz alta, de tú. Si es un pedido, repite lo que
           has entendido y termina con «Si está bien, toca Enviar pedido.». Si no es un pedido, tranquilízale diciendo
           que no se ha enviado nada. Si es dudoso, pregúntale qué necesita.
+        - importeEstimado: lo que costaría esa compra en un supermercado normal de España, en euros, redondeado al
+          alza para tener margen (se usará para reservar el importe en la tarjeta). null si no es un pedido o si no se
+          puede estimar (por ejemplo, «lo de siempre»).
         """;
 
     static readonly IReadOnlyDictionary<string, JsonElement> Schema = new Dictionary<string, JsonElement>
     {
         ["type"] = JsonSerializer.SerializeToElement("object"),
         ["additionalProperties"] = JsonSerializer.SerializeToElement(false),
-        ["required"] = JsonSerializer.SerializeToElement(new[] { "tipo", "productos", "textoCorregido", "respuesta" }),
+        ["required"] = JsonSerializer.SerializeToElement(new[] { "tipo", "productos", "textoCorregido", "respuesta", "importeEstimado" }),
         ["properties"] = JsonSerializer.SerializeToElement(new Dictionary<string, object>
         {
             ["tipo"] = new { type = "string", @enum = new[] { InterpretationKind.Order, InterpretationKind.NotAnOrder, InterpretationKind.Unclear } },
@@ -89,6 +93,7 @@ public sealed class ClaudeOrderInterpreter(AnthropicClient client, AiOptions opt
             },
             ["textoCorregido"] = new { type = "string" },
             ["respuesta"] = new { type = "string" },
+            ["importeEstimado"] = new { type = new[] { "number", "null" } },
         }),
     };
 
@@ -145,7 +150,10 @@ public sealed class ClaudeOrderInterpreter(AnthropicClient client, AiOptions opt
                 items,
                 string.IsNullOrWhiteSpace(parsed.TextoCorregido) ? text : parsed.TextoCorregido.Trim(),
                 parsed.Respuesta?.Trim() ?? "",
-                EngineName);
+                EngineName)
+            {
+                ImporteEstimado = parsed.ImporteEstimado is > 0 and < 100_000 ? Math.Ceiling(parsed.ImporteEstimado.Value) : null,
+            };
         }
         catch (Exception ex) when (ex is AnthropicApiException or OperationCanceledException or HttpRequestException or JsonException)
         {
@@ -156,6 +164,6 @@ public sealed class ClaudeOrderInterpreter(AnthropicClient client, AiOptions opt
         }
     }
 
-    sealed record ClaudeAnswer(string? Tipo, List<ClaudeItem>? Productos, string? TextoCorregido, string? Respuesta);
+    sealed record ClaudeAnswer(string? Tipo, List<ClaudeItem>? Productos, string? TextoCorregido, string? Respuesta, decimal? ImporteEstimado);
     sealed record ClaudeItem(string Producto, string? Cantidad);
 }

@@ -1,14 +1,15 @@
 # GoMad
 
 App móvil (.NET MAUI) para que **personas mayores o con movilidad reducida** pidan **hablando** que les lleven
-a casa la compra o las medicinas. Un **voluntario** recibe el pedido y lo entrega **en la dirección de esa persona**.
+a casa la compra (incluidos productos de farmacia sin receta). Un **voluntario** recibe el pedido y lo entrega **en la dirección de esa persona**.
 
 ```
  Persona (app)                      Servidor (GoMad.Server)               Voluntario (misma app)
  ─────────────                      ───────────────────────               ──────────────────────
- Dice su pedido ──POST /pedidos──▶  guarda pedido + dirección  ◀──GET──  ve pendientes (con código)
- (sin internet: se guarda y         pedidos.json                          🗺 Cómo llegar · 📞 Llamar
-  se reenvía solo)                                             ◀──PATCH─ ✔ Marcar como entregado
+ Dice su pedido ──POST /pedidos──▶  comprueba zona y productos ◀──GET──  ve disponibles (solo lista y CP)
+ (sin internet: se guarda y         guarda pedido + dirección  ◀─aceptar─ 🙋 «Lo llevo yo» → ve los datos
+  se reenvía solo)                                             ◀──PATCH─ 🗺 Cómo llegar · 📞 Llamar · ✔ Entregado
+ Ve el estado y quién lo lleva ◀─── /pedidos/estado
 ```
 
 ## Funciones
@@ -18,9 +19,11 @@ a casa la compra o las medicinas. Un **voluntario** recibe el pedido y lo entreg
 | **Carga** (`LoadingPage`) | Muestra el logo y decide si abrir el registro o la pantalla principal. |
 | **Tus datos** (`SetupPage`) | Primera vez: nombre, teléfono, código postal, calle y aceptación de privacidad. Pide permiso para el micrófono. Abajo, **«Soy voluntario»** (solo aquí, antes de registrarse). También sirve para editar los datos («Mis datos»), ya sin privacidad ni acceso de voluntarios. |
 | **Principal** (`MainClientPage`) | Muestra la dirección de entrega. Micrófono con transcripción en directo, editor, «Escuchar», «Borrar», «Enviar pedido» (la confirmación muestra la dirección), «Mis pedidos anteriores» y «Llamar para pedir ayuda». Al terminar de hablar, el servidor **interpreta** lo dicho (ver abajo). |
-| **Mis pedidos** (`MyOrdersPage`) | Historial de este teléfono con el estado de cada pedido y «Pedir lo mismo otra vez». |
+| **Mis pedidos** (`MyOrdersPage`) | Historial de este teléfono con el estado de cada pedido (pendiente, lo lleva X, entregado, cancelado), «Cancelar» (mientras nadie lo haya aceptado) y «Pedir lo mismo otra vez». |
+| **Contactos de emergencia** (`EmergencyContactsPage`) | La persona ve su código GoMad (para dictarlo o enviarlo) y acepta, rechaza o quita a quien quiere ser su contacto. |
+| **Soy contacto de emergencias** (`ContactRequestPage`) | Un familiar o vecino, sin registrarse, pide ser contacto con el código GoMad de la persona y ve si le ha aceptado. |
 | **Acceso de voluntarios** (`VolunteerLoginPage`) | Usuario, contraseña y código del municipio. La sesión (12 h) se guarda cifrada en el teléfono. |
-| **Voluntarios** (`VolunteerPage`) | Pedidos pendientes de su municipio con nombre, dirección y hora. «Cómo llegar» (abre el mapa), «Llamar», «Marcar como entregado» y «Cerrar sesión». |
+| **Voluntarios** (`VolunteerPage`) | Pedidos disponibles de su municipio (solo la lista y el CP) con «Lo llevo yo»; los suyos, con nombre, dirección, piso, indicaciones y contactos de emergencia: «Cómo llegar», «Llamar», «Entregado en mano», «Problema en la entrega» (protocolo guiado: 112, llamar a la persona, a sus contactos y al coordinador) y «Ya no puedo llevarlo». Arriba, pedidos entregados y horas de voluntariado. |
 
 ### Interpretación del pedido (IA)
 
@@ -52,9 +55,12 @@ vería nadie).
 
 | Usuario | Municipios |
 |---|---|
-| `voluntariogomad1@gmail.com` | `79929` (San Esteban de Gormaz) y `59027` (Madrid) |
-| `voluntariogomad2@gmail.com`, `voluntariogomad3@gmail.com` | `79929` — San Esteban de Gormaz (CP 42330) |
-| `voluntariogomad4@gmail.com`, `voluntariogomad5@gmail.com` | `59027` — Madrid (CP 280xx) |
+| `voluntariogomad1@gmail.com` (Lucía) | `80634` (Galapagar, CP 28260 y 28420), `79929` (San Esteban de Gormaz) y `59027` (Madrid) |
+| `voluntariogomad2@gmail.com` (Carlos) | `80634` y `79929` |
+| `voluntariogomad3@gmail.com` (Marta, **menor de edad**: no ve pedidos con alcohol) | `80634` y `79929` |
+| `voluntariogomad4@gmail.com`, `voluntariogomad5@gmail.com` (Javier, Ana) | `59027` — Madrid (CP 280xx) |
+
+En producción (`appsettings.json`) solo está **Galapagar** (`80634`), el municipio del piloto.
 
 **Dar de alta un voluntario o un municipio**: en `appsettings.json` (secciones `Municipios` y `Voluntarios`, ver
 `GoMad.Server/Volunteers.cs`). La contraseña se guarda como hash, que se calcula con
@@ -69,7 +75,7 @@ Todas las pantallas menos la de inicio tienen **«← Volver»** (también funci
 siempre a la pantalla de hacer pedidos. Con la persona registrada, GoMad se abre **siempre** en esa pantalla.
 Accesos directos (solo en dispositivos sin registrar): `/#voluntarios` y `/#contacto`.
 
-### Contactos de emergencia (versión web)
+### Contactos de emergencia (app y web)
 
 1. Cada persona tiene un **identificador GoMad** de 8 letras y números, p. ej. `7KQ4-X9PA` (Menú → «Mis contactos
    de emergencia»). Hay unos 850.000 millones de combinaciones: no se puede adivinar probando, como pasaría con un
@@ -109,7 +115,8 @@ GoMad.Server/                     Servidor de pedidos (ASP.NET Core, API mínima
 ├── Dockerfile                    Imagen para la nube (Cloud Run…)
 ├── Volunteers.cs                 Cuentas de voluntario, municipios y sesiones
 ├── Contacts.cs                   Contactos de emergencia (modelos) e identificador GoMad
-├── Order.cs                      Modelo y validación
+├── Order.cs                      Modelo, validación y ciclo del pedido (aceptar, soltar, entregar, cancelar)
+├── Reglas/                       Productos excluidos y alcohol, horario de reparto, tarifa e importe máximo
 ├── Ia/                           Interpretación de pedidos: reglas (hoy) y Claude (con clave de API)
 ├── wwwroot/                      Versión web + privacidad.html, aviso-legal.html, borrar-datos.html
 └── Almacenamiento/               Interfaces + ficheros JSON (hoy) o Firestore (nube) + migración
@@ -119,7 +126,10 @@ MiPrimerProyecto/                 App MAUI (namespace GoMad)
 ├── *Page.xaml(.cs)               Pantallas (ver tabla)
 ├── Services/
 │   ├── UserProfile.cs            Datos de la persona (Preferences) y validación
-│   ├── OrderService.cs           Envío, cola de pendientes, historial local, voluntarios
+│   ├── Api.cs                    Cliente HTTP común y clave secreta del dispositivo
+│   ├── OrderService.cs           Envío, cola de pendientes, historial local, estado y cancelación
+│   ├── VolunteerService.cs       Pedidos, aceptar/soltar/entregar, incidencias y sesión de voluntario
+│   ├── ContactService.cs         Código GoMad y contactos de emergencia
 │   ├── Speaker.cs                Lectura en voz alta (TextToSpeech)
 │   └── HelpCall.cs               Llamada de ayuda con confirmación
 ├── Resources/Styles/             Colores y estilos accesibles
@@ -130,17 +140,25 @@ MiPrimerProyecto/                 App MAUI (namespace GoMad)
 
 | Método | Ruta | Quién | Qué hace |
 |---|---|---|---|
-| `POST` | `/pedidos/interpretar` | App de la persona | `{"texto"}` → `{"tipo": "pedido"|"no_es_pedido"|"dudoso", "productos", "textoCorregido", "respuesta", "motor"}`. No guarda nada. |
-| `POST` | `/pedidos` | App de la persona | Crea un pedido (201). Si ya existía ese `id`, 200 sin duplicar. Datos inválidos: 400. |
-| `GET` | `/pedidos` | Voluntarios 🔑 | Pedidos pendientes **de su municipio**, del más nuevo al más antiguo. `?todos=true` incluye los entregados. |
-| `PATCH` | `/pedidos/{id}` | Voluntarios 🔑 | `{"delivered": true}` marca como entregado (`false` lo deshace). 404 si no existe o es de otro municipio. |
-| `POST` | `/voluntarios/sesion` | Voluntarios | `{"usuario","contrasena","municipio"}` → `{"token", …}`. Error: 401 `{"error":"credenciales"|"municipio"}`. |
+| `POST` | `/pedidos/interpretar` | App de la persona | `{"texto"}` → `{"tipo": "pedido"|"no_es_pedido"|"dudoso", "productos", "textoCorregido", "respuesta", "motor", "importeEstimado", "excluidos", "contieneAlcohol"}`. No guarda nada. |
+| `POST` | `/pedidos` | App de la persona | Crea un pedido (201 `{id, estado, mensajeEntrega}`). Si ya existía ese `id`, 200 sin duplicar. Datos inválidos: 400. Zona no servida o producto excluido: 422 `{"error": "zona"|"excluidos", "mensaje"}`. |
+| `POST` | `/pedidos/estado` | App de la persona 🗝 | `{"ids"}` → estado de cada pedido y nombre del voluntario que lo lleva. |
+| `POST` | `/pedidos/{id}/cancelar` | App de la persona 🗝 | Solo mientras ningún voluntario lo haya aceptado (si no, 409). |
+| `POST` | `/pedidos/borrar` | App de la persona 🗝 | «Borrar mis datos»: borra todos sus pedidos. |
+| `GET` | `/pedidos` | Voluntarios 🔑 | Los suyos (con datos de entrega) y los disponibles de su municipio (sin datos personales; los menores no ven los que llevan alcohol). `?todos=true` incluye los entregados. |
+| `POST` | `/pedidos/{id}/aceptar` | Voluntarios 🔑 | «Lo llevo yo». El primero se lo queda; los demás reciben 409. Menor con alcohol: 403. |
+| `POST` | `/pedidos/{id}/soltar` | Voluntarios 🔑 | «Ya no puedo llevarlo»: vuelve a estar disponible. |
+| `PATCH` | `/pedidos/{id}` | Voluntarios 🔑 | `{"delivered": true}` marca como entregado (`false` lo deshace). |
+| `POST` | `/pedidos/{id}/incidencia` | Voluntarios 🔑 | `{"tipo": "emergencia"|"no_abre"|"sin_localizar"|"otra", "nota"}`: queda anotada en el pedido. |
+| `GET` | `/voluntarios/resumen` | Voluntarios 🔑 | Pedidos entregados, horas de voluntariado y teléfono del coordinador. |
+| `POST` | `/voluntarios/sesion` | Voluntarios | `{"usuario","contrasena","municipio"}` → `{"token", "nombre", "nombreMunicipio", "telefonoCoordinador", …}`. Error: 401 `{"error":"credenciales"|"municipio"}`. |
 | `DELETE` | `/voluntarios/sesion` | Voluntarios 🔑 | Cierra la sesión. |
-| `GET` | `/zonas/{cp}` | Registro | `{"servida": true|false, "municipio"}`: si hay voluntarios en ese código postal. |
-| `POST` | `/pedidos/borrar` | App de la persona | `{"ids": [...]}`: «Borrar mis datos» borra los pedidos de su historial. |
+| `GET` | `/zonas/{cp}` | Registro | `{"servida": true|false, "municipio", "mensaje"}`: si GoMad reparte en ese código postal. |
 | `DELETE` | `/contactos/beneficiarios/{id}` | Web de la persona | Cabecera `X-Beneficiary-Token`: borra su identificador GoMad, sus contactos y sus pedidos. |
 
 🔑 = cabecera `Authorization: Bearer <token>` con el token del inicio de sesión; si no vale, 401.
+🗝 = cabecera `X-Client-Key` con la clave secreta que genera y guarda el teléfono de la persona (el servidor solo
+guarda su hash). Las reglas de negocio están en [docs/REGLAS-DE-NEGOCIO.md](docs/REGLAS-DE-NEGOCIO.md).
 Límite por IP: 10 pedidos/minuto, 20 interpretaciones/minuto, 5 inicios de sesión/minuto y 60 peticiones de
 voluntario/minuto (después, 429).
 
@@ -159,10 +177,13 @@ Configuración (`appsettings.json` o variables de entorno):
 | Clave | Qué es |
 |---|---|
 | `Municipios` | Código de municipio (5 cifras al azar) → `Nombre` y `CodigosPostales` (una entrada de menos de 5 cifras vale como prefijo). |
-| `Voluntarios` | Lista de `Usuario`, `Contrasena` (hash) y `Municipios` en los que reparte. |
+| `Municipios:*:TelefonoCoordinador`, `Horario` | Teléfono del coordinador de voluntarios y horario de reparto (por defecto, lunes a sábado de 9:00 a 20:00). |
+| `Voluntarios` | Lista de `Usuario`, `Contrasena` (hash), `Nombre`, `MayorDeEdad` y `Municipios` en los que reparte. |
 | `DataDirectory` | Carpeta de `pedidos.json` y `contactos.json` (almacenamiento `Json`). Por defecto `GoMad.Server/datos`. |
 | `Almacenamiento` | `Proveedor`: `Json` (por defecto) o `Firestore` (+ `Firestore:ProyectoId`). Ver [docs/NUBE.md](docs/NUBE.md). |
 | `IA` | `Proveedor`: `Reglas` (por defecto) o `Claude` (+ `Modelo`). La clave va en la variable de entorno `IA__ClaveApi`, nunca en el fichero. Ver [docs/IA.md](docs/IA.md). |
+| `Pagos` | Importe máximo por pedido (200 €) y tarifa: pasarela (1,5 % + 0,25 €), mantenimiento (0,50 €) y margen de la reserva. Se usará con Stripe. |
+| `Privacidad` | Días que se guardan los pedidos (0 = mientras la persona use GoMad) y las solicitudes de contacto rechazadas. |
 | `Proxy:ConfiarEnProxyDeLaNube` | `true` en Cloud Run y similares, para que el límite de peticiones sea por persona. |
 
 ## Compilar y ejecutar

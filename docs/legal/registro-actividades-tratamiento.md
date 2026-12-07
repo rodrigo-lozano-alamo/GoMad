@@ -19,7 +19,7 @@
 | **Categorías de datos** | Identificativos y de contacto (nombre, teléfono, dirección postal). Contenido de los pedidos. **Categoría especial: datos de salud** (medicamentos que puedan figurar en el pedido). Identificador GoMad. |
 | **Destinatarios** | Voluntarios del municipio (personas autorizadas por el responsable, con compromiso de confidencialidad). Encargados: proveedor de alojamiento [Google Cloud / Firebase]; [Anthropic, solo si se activa la interpretación con IA]. |
 | **Transferencias internacionales** | Posibles accesos desde EE. UU. por los encargados, amparados en el Marco de Privacidad de Datos UE-EE. UU. o en cláusulas contractuales tipo. |
-| **Plazo de supresión** | Pedidos: 30 días desde la entrega, o 30 días desde su creación si no se entregan (borrado automático). Identificador GoMad: hasta que la persona lo borre. |
+| **Plazo de supresión** | Pedidos: mientras la persona use GoMad; se borran al pulsar «Borrar mis datos». Identificador GoMad: hasta que la persona lo borre. |
 | **Medidas de seguridad** | HTTPS; acceso de voluntarios con usuario, contraseña (hash PBKDF2) y municipio; cada voluntario solo ve su municipio; sesiones de 12 h; claves de las personas solo en hash (SHA-256); límite de peticiones; reglas de Firestore que impiden el acceso directo; borrado automático; registro de brechas. |
 
 ## Actividad 2: Contactos de emergencia

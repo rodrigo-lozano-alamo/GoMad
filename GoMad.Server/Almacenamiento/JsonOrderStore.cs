@@ -23,7 +23,7 @@ public sealed class JsonOrderStore(string filePath, ILogger<JsonOrderStore> logg
             if (orders.Any(o => o.Id == order.Id))
                 return false;
 
-            orders.Add(order with { Delivered = false, DeliveredAt = null });
+            orders.Add(order);
             await SaveAsync(orders);
             return true;
         }
@@ -64,8 +64,7 @@ public sealed class JsonOrderStore(string filePath, ILogger<JsonOrderStore> logg
         }
     }
 
-    /// <summary>Cambia el estado de entrega. Devuelve el pedido actualizado o null si no existe.</summary>
-    public async Task<Order?> SetDeliveredAsync(Guid id, bool delivered)
+    public async Task<OrderChange> UpdateAsync(Guid id, Func<Order, OrderChange> change)
     {
         await gate.WaitAsync();
         try
@@ -73,18 +72,24 @@ public sealed class JsonOrderStore(string filePath, ILogger<JsonOrderStore> logg
             var orders = await LoadAsync();
             var index = orders.FindIndex(o => o.Id == id);
             if (index < 0)
-                return null;
+                return OrderChange.Fail(OrderError.NotFound);
 
-            var updated = orders[index] with { Delivered = delivered, DeliveredAt = delivered ? DateTime.UtcNow : null };
-            orders[index] = updated;
-            await SaveAsync(orders);
-            return updated;
+            var result = change(orders[index]);
+            if (result.Updated is { } updated && !ReferenceEquals(updated, orders[index]))
+            {
+                orders[index] = updated with { Id = id };
+                await SaveAsync(orders);
+            }
+            return result;
         }
         finally
         {
             gate.Release();
         }
     }
+
+    public Task<int> DeleteByClientKeyHashAsync(string clientKeyHash) =>
+        RemoveWhereAsync(o => o.ClientKeyHash == clientKeyHash);
 
     public Task<int> DeleteExpiredAsync(DateTime deliveredBefore, DateTime pendingCreatedBefore) =>
         RemoveWhereAsync(o => o.Delivered

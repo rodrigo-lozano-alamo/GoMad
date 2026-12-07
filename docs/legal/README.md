@@ -17,7 +17,7 @@ una app normal.
 | Página para pedir el borrado de datos (la exige Google Play) | `wwwroot/borrar-datos.html` |
 | Consentimiento **explícito** para datos de salud (art. 9.2.a), con enlace a la política | Casilla del registro (app y web) |
 | «Borrar mis datos» en la propia app (derecho de supresión, art. 17) | «Mis datos» (app y web) → `POST /pedidos/borrar` y `DELETE /contactos/beneficiarios/{id}` |
-| Plazos de conservación aplicados solos (art. 5.1.e) | `RetentionService`: pedidos 30 días; sección `Privacidad` de `appsettings.json` |
+| Plazos de conservación aplicados solos (art. 5.1.e) | `RetentionService`: pedidos mientras exista la cuenta (0 = sin plazo), contactos rechazados 30 días; sección `Privacidad` de `appsettings.json` |
 | Sin cookies, sin analítica, sin publicidad: no hace falta banner de cookies | — |
 | Minimización: a la IA solo le llega el texto del pedido; nunca se guarda el audio | `docs/IA.md` |
 | Seguridad: HTTPS, contraseñas y claves con hash, cada voluntario solo ve su municipio | Servidor |

@@ -12,6 +12,9 @@ Cuando la persona termina de hablar, la app manda al servidor **el texto** que h
 | `textoCorregido` | El pedido escrito de forma clara para el voluntario |
 | `respuesta` | La frase que la app lee en voz alta («He entendido: … Si está bien, toca Enviar pedido.») |
 | `motor` | `reglas` o `claude` |
+| `importeEstimado` | Precio aproximado en euros, redondeado hacia arriba (solo con Claude; con reglas, `null`). Servirá para la reserva en la tarjeta (Stripe). Si pasa de 200 €, `respuesta` avisa. |
+| `excluidos` | Lo que GoMad no puede llevar y por qué: `[{"categoria": "tabaco", "motivo": "…"}]` (tabaco, lotería y apuestas, butano, medicamentos con receta, recados). Lo detectan siempre las reglas de `Reglas/ProductRules.cs`, también con Claude. |
+| `contieneAlcohol` | `true` si pide bebidas alcohólicas (solo las ven y llevan voluntarios mayores de edad). |
 
 Qué hace la app (MAUI y web) con la respuesta:
 
@@ -19,6 +22,8 @@ Qué hace la app (MAUI y web) con la respuesta:
   y confirmarlo: la IA **nunca envía nada sola**.
 - **no_es_pedido**: no añade nada y le dice con calma que no se ha enviado nada.
 - **dudoso**: añade el texto y le pide que lo revise.
+- **Con `excluidos`**: le explica en voz alta qué no se puede llevar y que lo quite. Aunque no lo quite, el servidor
+  rechaza el pedido al enviarlo (422) con la misma explicación.
 - **Sin servidor o sin respuesta**: hace lo mismo que antes, añade lo oído y la persona lo revisa.
 
 ## Los dos motores
@@ -66,7 +71,7 @@ batería de frases reales y comparad los resultados. Se cambia solo con `"Modelo
 ## Privacidad
 
 - A Claude solo se le envía **el texto del pedido**: ni nombre, ni teléfono, ni dirección.
-- El texto puede contener datos de salud (medicinas). Antes de activarlo hay que incluir a Anthropic como
+- El texto puede contener datos de salud (productos de farmacia). Antes de activarlo hay que incluir a Anthropic como
   **encargado del tratamiento** en la política de privacidad y revisar sus condiciones de uso de datos de la API.
 - **El audio nunca sale del teléfono hacia GoMad**: la transcripción la hace el propio teléfono (Android/iOS) o el
   navegador. La API de Claude no recibe audio, solo texto.

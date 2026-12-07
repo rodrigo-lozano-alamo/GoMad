@@ -25,10 +25,13 @@ public partial class MainClientPage : ContentPage
     string committedText = string.Empty; // texto que ya había antes de empezar a hablar
     TaskCompletionSource? recognitionCompleted;
 
+    IDispatcherTimer? statusTimer;
+
     public MainClientPage()
     {
         InitializeComponent();
         SetListeningUi(false);
+        HelpButton.IsVisible = AppConfig.HasHelpPhone;
     }
 
     protected override void OnAppearing()
@@ -39,23 +42,87 @@ public partial class MainClientPage : ContentPage
 
         // Puede haber cambiado en «Mis datos».
         var profile = UserProfile.Load();
-        DeliveryAddressLabel.Text = $"🏠  Te lo llevamos a: {profile.Street} (CP {profile.PostalCode})";
+        DeliveryAddressLabel.Text = $"🏠  Te lo llevamos a: {profile.AddressDisplay}";
 
-        _ = SendPendingOrdersAsync();
+        _ = RefreshOrdersAsync();
+        _ = CheckContactRequestsAsync();
+
+        // Mientras la pantalla está abierta, se pregunta cada 2 minutos cómo van los pedidos.
+        statusTimer ??= Dispatcher.CreateTimer();
+        statusTimer.Interval = TimeSpan.FromMinutes(2);
+        statusTimer.Tick -= OnStatusTimerTick;
+        statusTimer.Tick += OnStatusTimerTick;
+        statusTimer.Start();
     }
 
-    /// <summary>Envía los pedidos que se quedaron guardados por falta de internet y avisa si se han enviado.</summary>
-    async Task SendPendingOrdersAsync()
+    void OnStatusTimerTick(object? sender, EventArgs e) => _ = RefreshOrdersAsync();
+
+    /// <summary>
+    /// Envía los pedidos que se quedaron guardados por falta de internet, pregunta cómo van los que están en curso y
+    /// avisa (por escrito y en voz alta) de lo que haya cambiado: «Lucía va a llevarte tu pedido».
+    /// </summary>
+    async Task RefreshOrdersAsync()
     {
-        int sent = await OrderService.RetryPendingAsync();
-        if (sent == 0 || isListening || isSending)
+        var retry = await OrderService.RetryPendingAsync();
+        var changes = await OrderService.RefreshStatusesAsync();
+        await ShowOrdersInProgressAsync();
+        if (isListening || isSending)
             return;
 
-        var message = sent == 1
-            ? "Tu pedido pendiente ya se ha enviado a los voluntarios."
-            : $"Tus {sent} pedidos pendientes ya se han enviado a los voluntarios.";
-        StatusLabel.Text = "✔ " + message;
-        SemanticScreenReader.Announce(message);
+        var messages = new List<string>();
+        if (retry.Sent > 0)
+            messages.Add(retry.Sent == 1
+                ? "Tu pedido pendiente ya se ha enviado a los voluntarios."
+                : $"Tus {retry.Sent} pedidos pendientes ya se han enviado a los voluntarios.");
+        if (retry.Rejection is { } rejection)
+            messages.Add($"Un pedido que estaba guardado no se ha podido enviar: {rejection}");
+        messages.AddRange(changes.Select(c => DescribeChange(c.Before, c.After)).OfType<string>());
+        if (messages.Count == 0)
+            return;
+
+        var text = string.Join(" ", messages);
+        StatusLabel.Text = "🔔 " + text;
+        _ = Speaker.SpeakAsync(text);
+        Vibrate();
+    }
+
+    /// <summary>Qué decirle a la persona cuando cambia el estado de un pedido.</summary>
+    static string? DescribeChange(Order before, Order after) => after.Status switch
+    {
+        OrderStatus.Accepted => $"{after.VolunteerName ?? "Un voluntario"} va a llevarte tu pedido.",
+        OrderStatus.Delivered => "Tu pedido ya está entregado.",
+        OrderStatus.Cancelled => "Tu pedido se ha cancelado porque no ha podido llevarlo ningún voluntario. Puedes volver a pedirlo.",
+        OrderStatus.Pending when before.Status == OrderStatus.Accepted =>
+            "El voluntario que iba a llevar tu pedido no puede ir. Otro voluntario lo cogerá pronto.",
+        _ => null,
+    };
+
+    /// <summary>Recuadro con los pedidos en curso: «📨 Esperando a un voluntario» o «🙋 Lucía te lo lleva».</summary>
+    async Task ShowOrdersInProgressAsync()
+    {
+        var inProgress = (await OrderService.GetLocalAsync()).Where(o => o.IsInProgress || o.Pending).ToList();
+        OrderStatusCard.IsVisible = inProgress.Count > 0;
+        OrderStatusLabel.Text = inProgress.Count switch
+        {
+            0 => "",
+            1 => $"Tu pedido: {inProgress[0].StatusDisplay}",
+            _ => "Tus pedidos:\n" + string.Join("\n", inProgress.Select(o => $"• {o.StatusDisplay}")),
+        };
+    }
+
+    /// <summary>Si alguien ha pedido ser su contacto de emergencia, se le avisa arriba.</summary>
+    async Task CheckContactRequestsAsync()
+    {
+        if (await ContactService.GetBeneficiaryAsync() is null)
+        {
+            ContactRequestBanner.IsVisible = false;
+            return;
+        }
+        var pending = (await ContactService.GetContactsAsync() ?? []).Where(c => c.IsPending).ToList();
+        ContactRequestBanner.IsVisible = pending.Count > 0;
+        ContactRequestBanner.Text = pending.Count == 1
+            ? $"🔔  {pending[0].Name} quiere ser tu contacto de emergencia. Toca para responder."
+            : $"🔔  {pending.Count} personas quieren ser tu contacto de emergencia. Toca para responder.";
     }
 
     protected override async void OnDisappearing()
@@ -63,6 +130,7 @@ public partial class MainClientPage : ContentPage
         base.OnDisappearing();
         speech.RecognitionResultUpdated -= OnRecognitionUpdated;
         speech.RecognitionResultCompleted -= OnRecognitionCompleted;
+        statusTimer?.Stop();
         Speaker.Stop();
 
         if (isListening)
@@ -246,6 +314,15 @@ public partial class MainClientPage : ContentPage
         OrderEditor.Text = Combine(previous, text);
         UpdateActionButtons();
 
+        if (result is { HasExclusions: true })
+        {
+            // Pide algo que GoMad no puede llevar (tabaco, lotería, butano, medicamentos con receta…): se le explica.
+            StatusLabel.Text = "⚠ " + (result.Respuesta ?? "Hay algo en tu pedido que no podemos llevar. Quítalo antes de enviarlo.");
+            if (speakResult)
+                _ = Speaker.SpeakAsync(StatusLabel.Text.TrimStart('⚠', ' '));
+            return;
+        }
+
         if (result is { IsUnclear: true })
         {
             StatusLabel.Text = "No estoy seguro de haberte entendido. Revisa el texto: si está bien, toca «Enviar pedido»; si no, «Borrar».";
@@ -369,36 +446,41 @@ public partial class MainClientPage : ContentPage
         Speaker.Stop();
         var profile = UserProfile.Load();
         bool confirm = await DisplayAlertAsync("¿Enviamos tu pedido?",
-            $"{text}\n\nTe lo llevaremos a:\n{profile.Street} (CP {profile.PostalCode})",
+            $"{text}\n\nTe lo llevaremos a:\n{profile.AddressDisplay}",
             "Sí, enviar", "No, todavía no");
         if (!confirm)
             return;
 
         SetSending(true);
-        SendResult result;
+        SendOutcome outcome;
         try
         {
-            result = await OrderService.SendAsync(OrderService.Create(text, profile));
+            var beneficiary = await ContactService.GetBeneficiaryAsync();
+            outcome = await OrderService.SendAsync(OrderService.Create(text, profile, beneficiary?.Id));
         }
         catch (Exception)
         {
-            result = SendResult.Failed;
+            outcome = new(SendResult.Failed);
         }
         finally
         {
             SetSending(false);
         }
 
-        if (result == SendResult.Failed)
+        if (outcome.Result is SendResult.Failed or SendResult.Rejected)
         {
-            const string failed = "No se ha podido enviar. Comprueba que tienes internet e inténtalo otra vez. Si sigue sin funcionar, toca «Llamar para pedir ayuda».";
+            // Rechazado: el servidor explica por qué (zona sin servicio, tabaco, lotería, receta…). El texto se queda
+            // en pantalla para que pueda corregirlo.
+            var failed = outcome.Result == SendResult.Rejected && outcome.Message is { } reason
+                ? reason
+                : "No se ha podido enviar. Comprueba que tienes internet e inténtalo otra vez.";
             _ = Speaker.SpeakAsync(failed);
             await DisplayAlertAsync("No se ha podido enviar", failed, "Entendido");
             return;
         }
 
         string title, message;
-        if (result == SendResult.Queued)
+        if (outcome.Result == SendResult.Queued)
         {
             title = "Pedido guardado";
             message = "Ahora mismo no hay internet. Tu pedido está guardado y se enviará solo en cuanto haya conexión. Puedes verlo en «Mis pedidos anteriores».";
@@ -406,10 +488,8 @@ public partial class MainClientPage : ContentPage
         else
         {
             title = "¡Pedido enviado!";
-            message = $"Un voluntario te lo llevará a {profile.Street}."
-                + (string.IsNullOrWhiteSpace(profile.Phone)
-                    ? string.Empty
-                    : $" Antes te llamará al {UserProfile.FormatPhone(profile.Phone)}.");
+            message = (outcome.Message ?? "Un voluntario lo recogerá en cuanto pueda.")
+                + $" Te lo llevará a {profile.Street}. Aquí te avisaremos cuando un voluntario lo coja.";
         }
 
         Vibrate();
@@ -420,6 +500,7 @@ public partial class MainClientPage : ContentPage
         OrderEditor.Text = string.Empty;
         committedText = string.Empty;
         SetListeningUi(false);
+        await ShowOrdersInProgressAsync();
     }
 
     void SetSending(bool sending)
@@ -449,6 +530,8 @@ public partial class MainClientPage : ContentPage
     }
 
     async void OnHelpCallClicked(object? sender, EventArgs e) => await HelpCall.ConfirmAndCallAsync(this);
+
+    async void OnEmergencyContactsClicked(object? sender, EventArgs e) => await Navigation.PushAsync(new EmergencyContactsPage());
 
     static void Vibrate()
     {

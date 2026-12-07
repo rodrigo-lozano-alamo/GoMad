@@ -26,6 +26,14 @@
                         <Label Text="{Binding CreatedAtDisplay, StringFormat='🕒 {0}'}" Style="{StaticResource Caption}" />
                         <Label Text="{Binding Text}" FontSize="22" />
                         <Label Text="{Binding StatusDisplay}" Style="{StaticResource Caption}" FontFamily="OpenSansSemibold" />
+                        <Button Text="✖  Cancelar este pedido"
+                                Style="{StaticResource SecondaryButton}"
+                                TextColor="{StaticResource Danger}"
+                                BorderColor="{StaticResource Danger}"
+                                IsVisible="{Binding CanCancel}"
+                                Clicked="OnCancelClicked"
+                                CommandParameter="{Binding .}"
+                                SemanticProperties.Hint="Se puede cancelar mientras ningún voluntario lo haya cogido" />
                         <Button Text="🔁  Pedir lo mismo otra vez"
                                 Style="{StaticResource SecondaryButton}"
                                 Clicked="OnRepeatClicked"

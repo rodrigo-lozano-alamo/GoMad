@@ -60,7 +60,7 @@ public sealed class FirestoreOrderStore(FirestoreDb db) : IOrderStore
         try
         {
             // CreateAsync falla si ya existe: así un reenvío de la app nunca duplica el pedido.
-            await Orders.Document(order.Id.ToString()).CreateAsync(ToDocument(order with { Delivered = false, DeliveredAt = null }));
+            await Orders.Document(order.Id.ToString()).CreateAsync(ToDocument(order));
             return true;
         }
         catch (RpcException ex) when (FirestoreErrors.IsAlreadyExists(ex))
@@ -84,23 +84,27 @@ public sealed class FirestoreOrderStore(FirestoreDb db) : IOrderStore
         return snapshot.Exists ? FromDocument(snapshot) : null;
     }
 
-    public async Task<Order?> SetDeliveredAsync(Guid id, bool delivered)
+    public Task<OrderChange> UpdateAsync(Guid id, Func<Order, OrderChange> change)
     {
         var doc = Orders.Document(id.ToString());
-        try
+        // Transacción: si otro voluntario cambia el pedido a la vez, Firestore la repite con los datos nuevos.
+        return db.RunTransactionAsync(async tx =>
         {
-            // UpdateAsync falla si el documento no existe (no crea pedidos vacíos).
-            await doc.UpdateAsync(new Dictionary<string, object?>
-            {
-                ["delivered"] = delivered,
-                ["deliveredAt"] = delivered ? DateTime.UtcNow : null,
-            });
-        }
-        catch (RpcException ex) when (FirestoreErrors.IsNotFound(ex))
-        {
-            return null;
-        }
-        return await GetAsync(id);
+            var snapshot = await tx.GetSnapshotAsync(doc);
+            if (!snapshot.Exists)
+                return OrderChange.Fail(OrderError.NotFound);
+            var current = FromDocument(snapshot);
+            var result = change(current);
+            if (result.Updated is { } updated && !ReferenceEquals(updated, current))
+                tx.Set(doc, ToDocument(updated with { Id = id }));
+            return result;
+        });
+    }
+
+    public async Task<int> DeleteByClientKeyHashAsync(string clientKeyHash)
+    {
+        var snapshot = await Orders.WhereEqualTo("clientKeyHash", clientKeyHash).GetSnapshotAsync();
+        return await DeleteAllAsync(snapshot.Documents.Select(d => Guid.Parse(d.Id)));
     }
 
     public async Task<int> DeleteExpiredAsync(DateTime deliveredBefore, DateTime pendingCreatedBefore)
@@ -156,23 +160,60 @@ public sealed class FirestoreOrderStore(FirestoreDb db) : IOrderStore
         ["phone"] = o.Phone,
         ["postalCode"] = o.PostalCode,
         ["street"] = o.Street,
+        ["floor"] = o.Floor,
+        ["directions"] = o.Directions,
         ["beneficiaryId"] = o.BeneficiaryId,
+        ["clientKeyHash"] = o.ClientKeyHash,
         ["delivered"] = o.Delivered,
-        ["deliveredAt"] = o.DeliveredAt is { } d ? UtcDates.AsUtc(d) : null,
+        ["deliveredAt"] = Utc(o.DeliveredAt),
+        ["deliveredBy"] = o.DeliveredBy,
+        ["acceptedBy"] = o.AcceptedBy,
+        ["acceptedByName"] = o.AcceptedByName,
+        ["acceptedAt"] = Utc(o.AcceptedAt),
+        ["cancelledAt"] = Utc(o.CancelledAt),
+        ["containsAlcohol"] = o.ContainsAlcohol,
+        ["incidents"] = (o.Incidents ?? []).Select(i => new Dictionary<string, object?>
+        {
+            ["kind"] = i.Kind,
+            ["at"] = UtcDates.AsUtc(i.At),
+            ["volunteer"] = i.Volunteer,
+            ["note"] = i.Note,
+        }).ToList(),
     };
+
+    static DateTime? Utc(DateTime? value) => value is { } v ? UtcDates.AsUtc(v) : null;
+
+    // Los pedidos antiguos no tienen los campos nuevos: se leen con un valor por defecto.
+    static T? Optional<T>(DocumentSnapshot d, string field) => d.TryGetValue<T>(field, out var value) ? value : default;
 
     static Order FromDocument(DocumentSnapshot d) => new(
         Guid.Parse(d.Id),
         d.GetValue<DateTime>("createdAt"),
         d.GetValue<string>("text"),
-        d.GetValue<string?>("name"),
+        Optional<string?>(d, "name"),
         d.GetValue<string>("phone"),
         d.GetValue<string>("postalCode"),
         d.GetValue<string>("street"))
     {
-        BeneficiaryId = d.GetValue<string?>("beneficiaryId"),
-        Delivered = d.GetValue<bool>("delivered"),
-        DeliveredAt = d.GetValue<DateTime?>("deliveredAt"),
+        Floor = Optional<string?>(d, "floor"),
+        Directions = Optional<string?>(d, "directions"),
+        BeneficiaryId = Optional<string?>(d, "beneficiaryId"),
+        ClientKeyHash = Optional<string?>(d, "clientKeyHash"),
+        Delivered = Optional<bool>(d, "delivered"),
+        DeliveredAt = Optional<DateTime?>(d, "deliveredAt"),
+        DeliveredBy = Optional<string?>(d, "deliveredBy"),
+        AcceptedBy = Optional<string?>(d, "acceptedBy"),
+        AcceptedByName = Optional<string?>(d, "acceptedByName"),
+        AcceptedAt = Optional<DateTime?>(d, "acceptedAt"),
+        CancelledAt = Optional<DateTime?>(d, "cancelledAt"),
+        ContainsAlcohol = Optional<bool>(d, "containsAlcohol"),
+        Incidents = (Optional<List<Dictionary<string, object>>>(d, "incidents") ?? [])
+            .Select(i => new OrderIncident(
+                i.GetValueOrDefault("kind") as string ?? IncidentKind.Other,
+                i.GetValueOrDefault("at") is Timestamp t ? t.ToDateTime() : DateTime.MinValue,
+                i.GetValueOrDefault("volunteer") as string ?? "",
+                i.GetValueOrDefault("note") as string))
+            .ToList(),
     };
 }
 

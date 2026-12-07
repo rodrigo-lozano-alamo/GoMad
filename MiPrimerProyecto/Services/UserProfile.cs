@@ -7,11 +7,19 @@ namespace GoMad.Services;
 /// </summary>
 public sealed record UserProfile(string Name, string Phone, string PostalCode, string Street)
 {
+    /// <summary>Piso y puerta (opcional): «2º B» (pregunta 3.3).</summary>
+    public string Floor { get; init; } = string.Empty;
+
+    /// <summary>Indicaciones para llegar (opcional): urbanización, cómo llamar al timbre… (pregunta 3.3).</summary>
+    public string Directions { get; init; } = string.Empty;
+
     // Claves de Preferences en un único sitio (no cambiarlas: se perderían los datos ya guardados).
     const string NameKey = "Name";
     const string PhoneKey = "Phone";
     const string PostalCodeKey = "PostalCode";
     const string StreetKey = "Street";
+    const string FloorKey = "Floor";
+    const string DirectionsKey = "Directions";
     const string IsFirstTimeKey = "IsFirstTime";
 
     /// <summary>true si la persona ya ha rellenado sus datos al menos una vez.</summary>
@@ -21,7 +29,11 @@ public sealed record UserProfile(string Name, string Phone, string PostalCode, s
         Preferences.Default.Get(NameKey, string.Empty),
         Preferences.Default.Get(PhoneKey, string.Empty),
         Preferences.Default.Get(PostalCodeKey, string.Empty),
-        Preferences.Default.Get(StreetKey, string.Empty));
+        Preferences.Default.Get(StreetKey, string.Empty))
+    {
+        Floor = Preferences.Default.Get(FloorKey, string.Empty),
+        Directions = Preferences.Default.Get(DirectionsKey, string.Empty),
+    };
 
     public void Save()
     {
@@ -29,12 +41,21 @@ public sealed record UserProfile(string Name, string Phone, string PostalCode, s
         Preferences.Default.Set(PhoneKey, Phone);
         Preferences.Default.Set(PostalCodeKey, PostalCode);
         Preferences.Default.Set(StreetKey, Street);
+        Preferences.Default.Set(FloorKey, Floor);
+        Preferences.Default.Set(DirectionsKey, Directions);
         Preferences.Default.Set(IsFirstTimeKey, false);
     }
 
     /// <summary>Quita espacios sobrantes de todos los campos.</summary>
     public UserProfile Normalized() => new(
-        CollapseSpaces(Name), CollapseSpaces(Phone), PostalCode.Trim(), CollapseSpaces(Street));
+        CollapseSpaces(Name), CollapseSpaces(Phone), PostalCode.Trim(), CollapseSpaces(Street))
+    {
+        Floor = CollapseSpaces(Floor),
+        Directions = CollapseSpaces(Directions),
+    };
+
+    /// <summary>«Calle Real 3, 2º B (CP 28260)».</summary>
+    public string AddressDisplay => $"{Street}{(Floor.Length > 0 ? ", " + Floor : "")} (CP {PostalCode})";
 
     /// <summary>
     /// Comprueba los datos. Devuelve el primer campo incorrecto y un mensaje claro, o null si todo está bien.
@@ -51,7 +72,11 @@ public sealed record UserProfile(string Name, string Phone, string PostalCode, s
         if (postalCode.Length != 5 || !postalCode.All(char.IsAsciiDigit))
             return (ProfileField.PostalCode, "El código postal debe tener 5 números.");
         if (Street.Trim().Length < 3)
-            return (ProfileField.Street, "Escribe la calle donde vives.");
+            return (ProfileField.Street, "Escribe la calle y el número de tu casa.");
+        if (Floor.Length > 40)
+            return (ProfileField.Floor, "El piso y la puerta son demasiado largos.");
+        if (Directions.Length > 300)
+            return (ProfileField.Directions, "Las indicaciones son demasiado largas.");
         return null;
     }
 
@@ -87,4 +112,6 @@ public enum ProfileField
     Phone,
     PostalCode,
     Street,
+    Floor,
+    Directions,
 }

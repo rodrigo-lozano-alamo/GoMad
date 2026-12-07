@@ -1,0 +1,70 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+             xmlns:services="clr-namespace:GoMad.Services"
+             x:Class="GoMad.EmergencyContactsPage"
+             Title="Contactos de emergencia">
+    <RefreshView x:Name="Refresher" Refreshing="OnRefreshing">
+        <CollectionView x:Name="ContactsList" SelectionMode="None" Margin="20,0">
+            <CollectionView.Header>
+                <VerticalStackLayout Spacing="14" Padding="0,24,0,18">
+                    <Label Text="Tus contactos de emergencia" Style="{StaticResource Title}" />
+                    <Label Text="Son familiares o vecinos de confianza. Si un día el voluntario no consigue que abras la puerta, les llamará a ellos."
+                           Style="{StaticResource Subtitle}" />
+
+                    <Border Style="{StaticResource Card}">
+                        <VerticalStackLayout Spacing="10">
+                            <Label Text="Tu código GoMad" Style="{StaticResource Caption}" />
+                            <Label x:Name="IdLabel" Text="…" FontSize="36" FontFamily="OpenSansSemibold"
+                                   HorizontalOptions="Center" CharacterSpacing="3"
+                                   SemanticProperties.Description="Tu código GoMad" />
+                            <Label x:Name="IdHelpLabel" Style="{StaticResource Caption}"
+                                   Text="Díselo a tu familiar o vecino. Él lo escribe en su teléfono, en GoMad, en «Soy contacto de emergencias». Luego te aparecerá aquí para que digas si sí o si no." />
+                            <Button x:Name="ShareButton" Text="📤  Enviar mi código"
+                                    Style="{StaticResource SecondaryButton}"
+                                    Clicked="OnShareClicked"
+                                    SemanticProperties.Hint="Envía tu código por WhatsApp, SMS o correo" />
+                        </VerticalStackLayout>
+                    </Border>
+
+                    <Label x:Name="StatusLabel" Style="{StaticResource Caption}" IsVisible="False" />
+                </VerticalStackLayout>
+            </CollectionView.Header>
+            <CollectionView.ItemsLayout>
+                <LinearItemsLayout Orientation="Vertical" ItemSpacing="14" />
+            </CollectionView.ItemsLayout>
+            <CollectionView.EmptyView>
+                <Label x:Name="EmptyLabel" Text="Todavía no tienes contactos de emergencia."
+                       Style="{StaticResource Subtitle}" Margin="0,30" />
+            </CollectionView.EmptyView>
+            <CollectionView.ItemTemplate>
+                <DataTemplate x:DataType="services:ContactView">
+                    <Border Style="{StaticResource Card}" Margin="0,0,0,4">
+                        <VerticalStackLayout Spacing="10">
+                            <Label Text="{Binding Name}" FontSize="24" FontFamily="OpenSansSemibold" />
+                            <Label Text="{Binding PhoneDisplay, StringFormat='📞 {0}'}" FontSize="20" />
+                            <Label Text="{Binding StatusDisplay}" Style="{StaticResource Caption}" />
+                            <Button Text="✔  Sí, es de confianza"
+                                    IsVisible="{Binding IsPending}"
+                                    Clicked="OnAcceptClicked"
+                                    CommandParameter="{Binding .}"
+                                    SemanticProperties.Hint="Será tu contacto de emergencia" />
+                            <Button Text="✖  No lo conozco"
+                                    Style="{StaticResource SecondaryButton}"
+                                    TextColor="{StaticResource Danger}"
+                                    BorderColor="{StaticResource Danger}"
+                                    IsVisible="{Binding IsPending}"
+                                    Clicked="OnRejectClicked"
+                                    CommandParameter="{Binding .}" />
+                            <Button Text="🗑  Quitar este contacto"
+                                    Style="{StaticResource SecondaryButton}"
+                                    IsVisible="{Binding IsAccepted}"
+                                    Clicked="OnRemoveClicked"
+                                    CommandParameter="{Binding .}" />
+                        </VerticalStackLayout>
+                    </Border>
+                </DataTemplate>
+            </CollectionView.ItemTemplate>
+        </CollectionView>
+    </RefreshView>
+</ContentPage>

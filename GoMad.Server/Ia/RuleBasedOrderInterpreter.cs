@@ -1,5 +1,4 @@
 using System.Globalization;
-using System.Text;
 using System.Text.RegularExpressions;
 
 namespace GoMad.Server.Ia;
@@ -132,17 +131,7 @@ public sealed partial class RuleBasedOrderInterpreter : IOrderInterpreter
         $" {plain} ".Contains($" {phrase} ", StringComparison.Ordinal);
 
     /// <summary>Minúsculas, sin tildes ni signos: «¡Me he EQUIVOCADO!» → «me he equivocado».</summary>
-    static string Simplify(string text)
-    {
-        var sb = new StringBuilder(text.Length);
-        foreach (var c in text.ToLowerInvariant().Normalize(NormalizationForm.FormD))
-        {
-            if (CharUnicodeInfo.GetUnicodeCategory(c) == UnicodeCategory.NonSpacingMark)
-                continue;
-            sb.Append(char.IsLetterOrDigit(c) ? c : ' ');
-        }
-        return string.Join(' ', sb.ToString().Split(' ', StringSplitOptions.RemoveEmptyEntries));
-    }
+    static string Simplify(string text) => PlainText.Simplify(text);
 
     static string Capitalize(string s) => s.Length == 0 ? s : char.ToUpper(s[0], CultureInfo.GetCultureInfo("es-ES")) + s[1..];
 }

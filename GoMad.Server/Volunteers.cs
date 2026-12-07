@@ -13,11 +13,13 @@ namespace GoMad.Server;
 // Todo se configura en appsettings.json (o appsettings.Development.json):
 //
 //   "Municipios": {
-//     "79929": { "Nombre": "San Esteban de Gormaz", "CodigosPostales": [ "42330" ] },
-//     "59027": { "Nombre": "Madrid",                "CodigosPostales": [ "280" ] }   ← "280" = todos los 280xx
+//     "43817": { "Nombre": "Galapagar", "CodigosPostales": [ "28260", "28420" ],
+//                "TelefonoCoordinador": "", "Horario": { "Dias": [ "lunes", …, "sábado" ], "Apertura": "09:00", "Cierre": "20:00" } },
+//     "59027": { "Nombre": "Madrid",    "CodigosPostales": [ "280" ] }   ← "280" = todos los 280xx
 //   },
 //   "Voluntarios": [
-//     { "Usuario": "voluntariogomad1@gmail.com", "Contrasena": "pbkdf2$…", "Municipios": [ "79929" ] }
+//     { "Usuario": "voluntariogomad1@gmail.com", "Nombre": "Lucía", "MayorDeEdad": true,
+//       "Contrasena": "pbkdf2$…", "Municipios": [ "43817" ] }
 //   ]
 //
 // La contraseña NUNCA se guarda tal cual: se guarda su hash. Para calcularlo:
@@ -27,6 +29,15 @@ public sealed class MunicipalityConfig
 {
     public string Nombre { get; set; } = "";
     public List<string> CodigosPostales { get; set; } = [];
+
+    /// <summary>
+    /// Teléfono del coordinador de voluntarios del ayuntamiento: el voluntario le llama si no localiza a nadie en una
+    /// entrega (protocolo de la pregunta 6.4). Vacío = todavía no hay (la app le dice que avise al coordinador).
+    /// </summary>
+    public string TelefonoCoordinador { get; set; } = "";
+
+    /// <summary>Días y horas de reparto (pregunta 4.5). Sin configurar: lunes a sábado de 9:00 a 20:00.</summary>
+    public ServiceHoursConfig? Horario { get; set; }
 }
 
 public sealed class VolunteerAccountConfig
@@ -36,6 +47,15 @@ public sealed class VolunteerAccountConfig
     public string Contrasena { get; set; } = "";
     /// <summary>Códigos de los municipios en los que puede repartir.</summary>
     public List<string> Municipios { get; set; } = [];
+
+    /// <summary>Nombre que verá la persona que hace el pedido («Lucía te lleva tu pedido»). Mejor solo el nombre de pila.</summary>
+    public string Nombre { get; set; } = "";
+
+    /// <summary>
+    /// false para voluntarios menores de edad (programa de becas, con autorización): no ven ni pueden aceptar pedidos
+    /// con alcohol (pregunta 6.2).
+    /// </summary>
+    public bool MayorDeEdad { get; set; } = true;
 }
 
 public sealed record VolunteerLogin(string? Usuario, string? Contrasena, string? Municipio);
@@ -44,6 +64,12 @@ public sealed record VolunteerSession(string Usuario, string MunicipalityCode, s
 {
     /// <summary>¿Este código postal es de su municipio? Las entradas de menos de 5 cifras valen como prefijo.</summary>
     public bool Covers(string postalCode) => PostalCodes.Any(p => postalCode.StartsWith(p, StringComparison.Ordinal));
+
+    /// <summary>Nombre para la persona. Se lee de la cuenta en cada petición (no se guarda en la sesión).</summary>
+    public string DisplayName { get; init; } = "Un voluntario";
+
+    /// <summary>Mayor de edad: puede llevar pedidos con alcohol. Se lee de la cuenta en cada petición.</summary>
+    public bool IsAdult { get; init; } = true;
 }
 
 public static class PasswordHasher
@@ -98,8 +124,24 @@ public sealed class VolunteerDirectory
     public int AccountCount => accounts.Count;
 
     /// <summary>¿Hay algún municipio con voluntarios que reparta en este código postal?</summary>
-    public string? MunicipalityFor(string postalCode) =>
-        municipalities.Values.FirstOrDefault(m => m.CodigosPostales.Any(p => postalCode.StartsWith(p, StringComparison.Ordinal)))?.Nombre;
+    public string? MunicipalityFor(string postalCode) => MunicipalityConfigFor(postalCode)?.Nombre;
+
+    MunicipalityConfig? MunicipalityConfigFor(string postalCode) =>
+        municipalities.Values.FirstOrDefault(m => m.CodigosPostales.Any(p => postalCode.StartsWith(p, StringComparison.Ordinal)));
+
+    /// <summary>Horario de reparto del municipio de ese código postal.</summary>
+    public ServiceHours HoursFor(string postalCode) => new(MunicipalityConfigFor(postalCode)?.Horario);
+
+    /// <summary>Teléfono del coordinador de voluntarios de un municipio (vacío si no hay).</summary>
+    public string CoordinatorPhone(string municipalityCode) =>
+        municipalities.TryGetValue(municipalityCode, out var m) ? m.TelefonoCoordinador.Trim() : "";
+
+    /// <summary>La sesión con el nombre y la edad actuales de la cuenta (si cambian en la configuración, se aplica ya).</summary>
+    static VolunteerSession WithAccount(VolunteerSession session, VolunteerAccountConfig account) => session with
+    {
+        DisplayName = string.IsNullOrWhiteSpace(account.Nombre) ? "Un voluntario" : account.Nombre.Trim(),
+        IsAdult = account.MayorDeEdad,
+    };
 
     /// <summary>Devuelve (token, sesión), o un error: "credenciales" o "municipio".</summary>
     public async Task<(string? Token, VolunteerSession? Session, string? Error)> LoginAsync(VolunteerLogin login)
@@ -120,7 +162,7 @@ public sealed class VolunteerDirectory
         var session = new VolunteerSession(account.Usuario, code, municipality.Nombre,
             [.. municipality.CodigosPostales], DateTime.UtcNow + SessionLength);
         await sessions.SaveAsync(SecretTokens.Hash(token), session);
-        return (token, session, null);
+        return (token, WithAccount(session, account), null);
     }
 
     public async Task<VolunteerSession?> FindAsync(string? token)
@@ -138,7 +180,7 @@ public sealed class VolunteerDirectory
             && account.Municipios.Contains(session.MunicipalityCode, StringComparer.OrdinalIgnoreCase)
             && municipalities.ContainsKey(session.MunicipalityCode);
         if (stillAllowed && session.ExpiresAt > DateTime.UtcNow)
-            return session;
+            return WithAccount(session, account!);
         await sessions.RemoveAsync(key);
         return null;
     }

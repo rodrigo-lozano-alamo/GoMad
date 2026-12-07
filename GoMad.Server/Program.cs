@@ -4,15 +4,27 @@ using GoMad.Server;
 using GoMad.Server.Ia;
 using Microsoft.AspNetCore.HttpOverrides;
 
-// Servidor de pedidos de GoMad.
-//   POST  /pedidos/interpretar  {"texto"} → ¿es un pedido?, lista de productos y frase para leer en voz alta (Ia/).
-//   POST  /pedidos              La app de la persona envía un pedido (abierto, con límite de peticiones).
-//   GET   /pedidos              Pedidos pendientes DE SU MUNICIPIO (?todos=true incluye entregados). [voluntarios]
-//   PATCH /pedidos/{id}         {"delivered": true|false}                                           [voluntarios]
-//   POST  /voluntarios/sesion   {"usuario","contrasena","municipio"} → token de sesión (ver Volunteers.cs).
-//   DELETE /voluntarios/sesion  Cerrar sesión.
-//   GET   /zonas/{cp}           ¿GoMad reparte en ese código postal? (lo usa el registro).
-// [voluntarios] = cabecera "Authorization: Bearer <token>" con el token que devuelve el inicio de sesión.
+// Servidor de pedidos de GoMad. Reglas de negocio: docs/REGLAS-DE-NEGOCIO.md. Ciclo de un pedido: Order.cs.
+//
+// Persona que pide ([persona] = cabecera "X-Client-Key" con la clave secreta que guarda su teléfono):
+//   POST  /pedidos/interpretar      {"texto"} → ¿es un pedido?, productos, avisos y frase para leer en voz alta (Ia/).
+//   POST  /pedidos                  Crea un pedido → {id, estado, mensajeEntrega}. 422 si la zona no está servida o
+//                                   pide algo excluido (tabaco, lotería, butano, receta…).
+//   POST  /pedidos/estado           {"ids": [...]} → cómo va cada pedido y qué voluntario lo lleva.        [persona]
+//   POST  /pedidos/{id}/cancelar    Solo mientras ningún voluntario lo haya aceptado.                       [persona]
+//   POST  /pedidos/borrar           «Borrar mis datos»: sus pedidos (por clave y por ids).                  [persona]
+//   GET   /zonas/{cp}               ¿GoMad reparte en ese código postal? (lo usa el registro).
+//
+// Voluntarios ([voluntario] = cabecera "Authorization: Bearer <token>" del inicio de sesión):
+//   POST  /voluntarios/sesion       {"usuario","contrasena","municipio"} → token de sesión (ver Volunteers.cs).
+//   DELETE /voluntarios/sesion      Cerrar sesión.
+//   GET   /voluntarios/resumen      Pedidos entregados, horas y teléfono del coordinador.                [voluntario]
+//   GET   /pedidos                  Disponibles de su municipio (sin datos personales) + los que lleva él.  [voluntario]
+//                                   ?todos=true incluye los que ya entregó.
+//   POST  /pedidos/{id}/aceptar     «Lo llevo yo»: el primero que lo pulsa se lo queda. Devuelve los datos de entrega.
+//   POST  /pedidos/{id}/soltar      «Ya no puedo llevarlo»: vuelve a estar disponible.
+//   PATCH /pedidos/{id}             {"delivered": true|false}
+//   POST  /pedidos/{id}/incidencia  {"tipo": "emergencia"|"no_abre"|"sin_localizar"|"otra", "nota"}
 
 // Utilidad para dar de alta voluntarios: dotnet run --project GoMad.Server -- hash-contrasena "LaContraseña"
 if (args is ["hash-contrasena", var plainPassword])
@@ -49,6 +61,11 @@ else
     builder.Services.AddSingleton<ISessionStore, InMemorySessionStore>();
 }
 builder.Services.AddSingleton<VolunteerDirectory>();
+builder.Services.AddSingleton(TimeProvider.System);
+
+// Pagos (todavía no se cobra nada): importe máximo por pedido y cálculo de la comisión. Ver Reglas/Pricing.cs.
+builder.Services.AddSingleton(builder.Configuration.GetSection("Pagos").Get<PricingOptions>() ?? new());
+builder.Services.AddSingleton<Pricing>();
 
 // Plazos de conservación (RGPD): los datos caducados se borran solos. Ver Almacenamiento/RetentionService.cs.
 builder.Services.AddSingleton(builder.Configuration.GetSection("Privacidad").Get<RetentionOptions>() ?? new());
@@ -142,39 +159,115 @@ app.UseRateLimiter();
 
 app.MapGet("/estado", () => Results.Text("GoMad: servidor de pedidos funcionando."));
 
+// Respuestas de error con un mensaje que la app puede enseñar o leer en voz alta tal cual.
+static IResult Problem(int status, string error, string mensaje, object? extra = null) =>
+    Results.Json(new { error, mensaje, extra }, statusCode: status);
+
+static IResult Fail(string? error) => error switch
+{
+    OrderError.NotFound => Problem(404, error, "Ese pedido ya no existe."),
+    OrderError.Taken => Problem(409, error, "Otro voluntario ya lleva este pedido."),
+    OrderError.Closed => Problem(409, error, "Este pedido ya está entregado o cancelado."),
+    OrderError.NotYours => Problem(403, error, "Este pedido lo lleva otro voluntario."),
+    OrderError.Minor => Problem(403, error, "Los pedidos con alcohol solo los pueden llevar voluntarios mayores de edad."),
+    OrderError.AlreadyAccepted => Problem(409, error,
+        "Ya no se puede cancelar: un voluntario se está encargando de tu pedido. Si necesitas cambiar algo, díselo cuando te llame."),
+    _ => Problem(400, error ?? "desconocido", "No se ha podido hacer el cambio."),
+};
+
+static string? ClientKey(HttpRequest req) => req.Headers["X-Client-Key"].ToString() is { Length: > 0 } key ? key : null;
+
+// Lo que ve la persona de su pedido: el estado y el nombre de pila del voluntario (nunca su teléfono ni su usuario).
+static object PersonView(Order o) => new
+{
+    o.Id,
+    Estado = o.Status,
+    Voluntario = o.AcceptedBy is null ? null : o.AcceptedByName,
+    AceptadoEn = o.AcceptedAt,
+    EntregadoEn = o.DeliveredAt,
+    CanceladoEn = o.CancelledAt,
+};
+
 var orders = app.MapGroup("/pedidos");
 
 // La app manda lo que ha entendido el reconocimiento de voz y recibe si es un pedido, la lista y qué decirle.
 // No se guarda nada: el pedido solo se crea cuando la persona lo confirma (POST /pedidos).
-orders.MapPost("interpretar", async (InterpretRequest body, IOrderInterpreter interpreter, CancellationToken ct) =>
+orders.MapPost("interpretar", async (InterpretRequest body, IOrderInterpreter interpreter, Pricing pricing, CancellationToken ct) =>
 {
     var text = body.Texto?.Trim() ?? "";
     if (text.Length > 2000)
         return Results.ValidationProblem(new Dictionary<string, string[]> { ["texto"] = ["El texto es demasiado largo."] });
-    return Results.Ok(await interpreter.InterpretAsync(text, ct));
+    return Results.Ok(OrderAdvice.Apply(await interpreter.InterpretAsync(text, ct), text, pricing));
 })
 .RequireRateLimiting("ia");
 
-// «Borrar mis datos» desde el dispositivo de la persona: manda los ids de los pedidos de su historial.
-// El id de un pedido es aleatorio (no se puede adivinar) y solo lo conocen su teléfono y los voluntarios de su zona.
-orders.MapPost("borrar", async (DeleteOrdersRequest body, IOrderStore store) =>
+// «Borrar mis datos» desde el dispositivo de la persona: todos los pedidos hechos con su clave y, por si acaso, los
+// ids de su historial (los pedidos de versiones antiguas de la app no tienen clave). El id de un pedido es aleatorio
+// (no se puede adivinar) y solo lo conocen su teléfono y el voluntario que lo lleva.
+orders.MapPost("borrar", async (DeleteOrdersRequest body, HttpRequest req, IOrderStore store) =>
 {
     var ids = body.Ids?.Distinct().Where(id => id != Guid.Empty).ToList() ?? [];
     if (ids.Count > 500)
         return Results.ValidationProblem(new Dictionary<string, string[]> { ["ids"] = ["Demasiados pedidos."] });
-    return Results.Ok(new { borrados = await store.DeleteByIdsAsync(ids) });
+    int deleted = await store.DeleteByIdsAsync(ids);
+    if (ClientKey(req) is { } key)
+        deleted += await store.DeleteByClientKeyHashAsync(SecretTokens.Hash(key));
+    return Results.Ok(new { borrados = deleted });
 })
 .RequireRateLimiting("login");
 
-orders.MapPost("", async (Order order, IOrderStore store) =>
+orders.MapPost("", async (NewOrder body, IOrderStore store, VolunteerDirectory directory, TimeProvider clock) =>
 {
-    if (order.Validate() is { } error)
+    if (body.Validate() is { } error)
         return Results.ValidationProblem(new Dictionary<string, string[]> { ["pedido"] = [error] });
 
-    var order2 = order with { Text = order.Text.Trim(), Street = order.Street.Trim(), Name = order.Name?.Trim() };
-    return await store.AddAsync(order2)
-        ? Results.Created($"/pedidos/{order2.Id}", order2)
-        : Results.Ok(order2); // Ya lo teníamos (reintento de la app).
+    // Solo los municipios del piloto (pregunta S6). La app ya lo comprueba al registrarse; esto es por si cambia.
+    if (directory.MunicipalityFor(body.PostalCode!) is null)
+        return Problem(422, "zona", "GoMad todavía no está disponible en tu municipio. Revisa que el código postal sea correcto.");
+
+    // Productos que no se pueden pedir (pregunta 4.1).
+    var excluded = ProductRules.FindExcluded(body.Text);
+    if (excluded.Count > 0)
+        return Problem(422, "excluidos", ProductRules.Explain(excluded) + " Después vuelve a enviarlo.", excluded);
+
+    var now = clock.GetUtcNow().UtcDateTime;
+    var order = body.ToOrder(now);
+    bool created = await store.AddAsync(order);
+    var saved = created ? order : await store.GetAsync(order.Id) ?? order; // Si ya existía: reintento de la app.
+    var response = new
+    {
+        saved.Id,
+        Estado = saved.Status,
+        MensajeEntrega = directory.HoursFor(saved.PostalCode).DeliveryMessage(now),
+    };
+    return created ? Results.Created($"/pedidos/{saved.Id}", response) : Results.Ok(response);
+})
+.RequireRateLimiting("pedidos");
+
+// Cómo van los pedidos de la persona: «pendiente», «aceptado» (con el nombre del voluntario), «entregado» o «cancelado».
+orders.MapPost("estado", async (OrderStatusRequest body, HttpRequest req, IOrderStore store) =>
+{
+    if (ClientKey(req) is not { } key)
+        return Results.Unauthorized();
+    var ids = body.Ids?.Distinct().ToList() ?? [];
+    if (ids.Count > 50)
+        return Results.ValidationProblem(new Dictionary<string, string[]> { ["ids"] = ["Demasiados pedidos."] });
+
+    var result = new List<object>();
+    foreach (var id in ids)
+        if (await store.GetAsync(id) is { } o && OrderLifecycle.BelongsTo(o, key))
+            result.Add(PersonView(o));
+    return Results.Ok(result);
+})
+.RequireRateLimiting("voluntarios");
+
+// La persona cancela su pedido (pregunta 4.7): solo si ningún voluntario lo ha aceptado todavía.
+orders.MapPost("{id:guid}/cancelar", async (Guid id, HttpRequest req, IOrderStore store, TimeProvider clock) =>
+{
+    var key = ClientKey(req);
+    var now = clock.GetUtcNow().UtcDateTime;
+    var result = await store.UpdateAsync(id, o => OrderLifecycle.Cancel(o, key, now));
+    return result.Updated is { } o ? Results.Ok(PersonView(o)) : Fail(result.Error);
 })
 .RequireRateLimiting("pedidos");
 
@@ -188,7 +281,15 @@ app.MapPost("/voluntarios/sesion", async (VolunteerLogin login, VolunteerDirecto
     var (token, session, error) = await directory.LoginAsync(login);
     if (session is null)
         return Results.Json(new { error }, statusCode: StatusCodes.Status401Unauthorized);
-    return Results.Ok(new { token, usuario = session.Usuario, municipio = session.MunicipalityCode, nombreMunicipio = session.MunicipalityName });
+    return Results.Ok(new
+    {
+        token,
+        usuario = session.Usuario,
+        nombre = session.DisplayName,
+        municipio = session.MunicipalityCode,
+        nombreMunicipio = session.MunicipalityName,
+        telefonoCoordinador = directory.CoordinatorPhone(session.MunicipalityCode),
+    });
 })
 .RequireRateLimiting("login");
 
@@ -201,44 +302,130 @@ app.MapDelete("/voluntarios/sesion", async (HttpRequest req, VolunteerDirectory 
 app.MapGet("/zonas/{cp}", (string cp, VolunteerDirectory directory) =>
     directory.MunicipalityFor(cp) is { } name
         ? Results.Ok(new { servida = true, municipio = name })
-        : Results.Ok(new { servida = false, municipio = (string?)null }))
+        : Results.Ok(new
+        {
+            servida = false,
+            municipio = (string?)null,
+            mensaje = "GoMad todavía no está disponible en tu municipio. Revisa que el código postal sea correcto.",
+        }))
 .RequireRateLimiting("voluntarios");
 
-var volunteers = orders.MapGroup("")
-    .RequireRateLimiting("voluntarios")
-    .AddEndpointFilter(async (ctx, next) =>
-    {
-        var session = await ctx.HttpContext.RequestServices.GetRequiredService<VolunteerDirectory>().FindAsync(BearerToken(ctx.HttpContext.Request));
-        if (session is null)
-            return Results.Unauthorized();
-        ctx.HttpContext.Items[nameof(VolunteerSession)] = session;
-        return await next(ctx);
-    });
+static async ValueTask<object?> RequireVolunteer(EndpointFilterInvocationContext ctx, EndpointFilterDelegate next)
+{
+    var session = await ctx.HttpContext.RequestServices.GetRequiredService<VolunteerDirectory>().FindAsync(BearerToken(ctx.HttpContext.Request));
+    if (session is null)
+        return Results.Unauthorized();
+    ctx.HttpContext.Items[nameof(VolunteerSession)] = session;
+    return await next(ctx);
+}
 
 static VolunteerSession SessionOf(HttpContext ctx) => (VolunteerSession)ctx.Items[nameof(VolunteerSession)]!;
 
-// Solo los pedidos de su municipio. Cada uno va con los contactos de emergencia aceptados de esa persona.
-volunteers.MapGet("", async (HttpContext ctx, IOrderStore store, IContactStore contacts, bool? todos) =>
+// Lo que ve el voluntario. Hasta que acepta un pedido solo ve la lista de la compra, el código postal y cuánto lleva
+// esperando; al aceptarlo, el nombre, el teléfono, la dirección, las indicaciones y los contactos de emergencia
+// (pregunta 10.3: cada voluntario ve solo los datos de los pedidos que lleva).
+static object VolunteerView(Order o, VolunteerSession s, Dictionary<string, List<ContactView>> contacts, DateTime now)
 {
-    var session = SessionOf(ctx);
-    var list = (await store.GetAllAsync(includeDelivered: todos == true)).Where(o => session.Covers(o.PostalCode)).ToList();
-    var accepted = await contacts.GetAcceptedAsync(list.Where(o => o.BeneficiaryId is not null).Select(o => o.BeneficiaryId!));
-    return Results.Ok(list.Select(o => new
+    bool mine = OrderLifecycle.IsMine(o, s);
+    return new
     {
-        o.Id, o.CreatedAt, o.Text, o.Name, o.Phone, o.PostalCode, o.Street, o.Delivered, o.DeliveredAt,
-        EmergencyContacts = o.BeneficiaryId is not null && accepted.TryGetValue(o.BeneficiaryId, out var c)
+        o.Id, o.CreatedAt, o.Text, o.PostalCode, o.Delivered, o.DeliveredAt, o.AcceptedAt, o.ContainsAlcohol,
+        Estado = o.Status,
+        Mine = mine,
+        HoursWaiting = Math.Max(0, (int)(now - o.CreatedAt).TotalHours),
+        Name = mine ? o.Name : null,
+        Phone = mine ? o.Phone : null,
+        Street = mine ? o.Street : null,
+        Floor = mine ? o.Floor : null,
+        Directions = mine ? o.Directions : null,
+        EmergencyContacts = mine && o.BeneficiaryId is not null && contacts.TryGetValue(o.BeneficiaryId, out var c)
             ? c.Select(x => new { x.Name, x.Phone })
             : [],
-    }));
+    };
+}
+
+async Task<IResult> VolunteerResult(OrderChange result, VolunteerSession s, IContactStore contacts, DateTime now)
+{
+    if (result.Updated is not { } o)
+        return Fail(result.Error);
+    var accepted = o.BeneficiaryId is { } b && OrderLifecycle.IsMine(o, s) ? await contacts.GetAcceptedAsync([b]) : [];
+    return Results.Ok(VolunteerView(o, s, accepted, now));
+}
+
+var volunteerOrders = orders.MapGroup("").RequireRateLimiting("voluntarios").AddEndpointFilter(RequireVolunteer);
+
+volunteerOrders.MapGet("", async (HttpContext ctx, IOrderStore store, IContactStore contacts, TimeProvider clock, bool? todos) =>
+{
+    var s = SessionOf(ctx);
+    var now = clock.GetUtcNow().UtcDateTime;
+    var list = (await store.GetAllAsync(includeDelivered: todos == true))
+        .Where(o => s.Covers(o.PostalCode) && o.CancelledAt is null)
+        // Los suyos (también entregados, con ?todos=true) y los que nadie ha cogido. Los menores no ven los de alcohol.
+        .Where(o => OrderLifecycle.IsMine(o, s) || (o.AcceptedBy is null && !o.Delivered && (s.IsAdult || !o.ContainsAlcohol)))
+        // Primero los suyos; después los que más llevan esperando.
+        .OrderByDescending(o => OrderLifecycle.IsMine(o, s) && !o.Delivered)
+        .ThenBy(o => o.CreatedAt)
+        .ToList();
+    var accepted = await contacts.GetAcceptedAsync(
+        list.Where(o => OrderLifecycle.IsMine(o, s) && o.BeneficiaryId is not null).Select(o => o.BeneficiaryId!));
+    return Results.Ok(list.Select(o => VolunteerView(o, s, accepted, now)));
 });
 
-volunteers.MapPatch("{id:guid}", async (HttpContext ctx, Guid id, DeliveryUpdate update, IOrderStore store) =>
+volunteerOrders.MapPost("{id:guid}/aceptar", async (HttpContext ctx, Guid id, IOrderStore store, IContactStore contacts, TimeProvider clock) =>
 {
-    // Un voluntario no puede tocar pedidos de otro municipio.
-    var order = await store.GetAsync(id);
-    if (order is null || !SessionOf(ctx).Covers(order.PostalCode))
-        return Results.NotFound();
-    return await store.SetDeliveredAsync(id, update.Delivered) is { } updated ? Results.Ok(updated) : Results.NotFound();
+    var s = SessionOf(ctx);
+    var now = clock.GetUtcNow().UtcDateTime;
+    return await VolunteerResult(await store.UpdateAsync(id, o => OrderLifecycle.Accept(o, s, now)), s, contacts, now);
+});
+
+volunteerOrders.MapPost("{id:guid}/soltar", async (HttpContext ctx, Guid id, IOrderStore store, IContactStore contacts, TimeProvider clock) =>
+{
+    var s = SessionOf(ctx);
+    var now = clock.GetUtcNow().UtcDateTime;
+    return await VolunteerResult(await store.UpdateAsync(id, o => OrderLifecycle.Release(o, s)), s, contacts, now);
+});
+
+volunteerOrders.MapPatch("{id:guid}", async (HttpContext ctx, Guid id, DeliveryUpdate update, IOrderStore store, IContactStore contacts, TimeProvider clock) =>
+{
+    var s = SessionOf(ctx);
+    var now = clock.GetUtcNow().UtcDateTime;
+    return await VolunteerResult(await store.UpdateAsync(id, o => OrderLifecycle.SetDelivered(o, s, update.Delivered, now)), s, contacts, now);
+});
+
+// Protocolo de entrega (pregunta 6.4): queda anotado en el pedido. Cuando haya notificaciones, aquí se avisará a los
+// contactos de emergencia y al coordinador (pregunta 7.2).
+volunteerOrders.MapPost("{id:guid}/incidencia", async (HttpContext ctx, Guid id, IncidentReport report, IOrderStore store, TimeProvider clock, ILogger<Program> logger) =>
+{
+    if (report.Tipo is not { } kind || !IncidentKind.All.Contains(kind) || report.Nota is { Length: > 500 })
+        return Results.ValidationProblem(new Dictionary<string, string[]> { ["incidencia"] = ["Tipo de incidencia no válido."] });
+    var s = SessionOf(ctx);
+    var now = clock.GetUtcNow().UtcDateTime;
+    var result = await store.UpdateAsync(id, o => OrderLifecycle.AddIncident(o, s, kind, report.Nota, now));
+    if (result.Updated is null)
+        return Fail(result.Error);
+    logger.LogWarning("Incidencia «{Tipo}» en el pedido {Pedido} ({Municipio}).", kind, id, s.MunicipalityName);
+    return Results.NoContent();
+});
+
+// Para el propio voluntario (pregunta 6.9: horas para los certificados de las becas). Las horas se estiman con el
+// tiempo entre aceptar y entregar cada pedido, con un máximo de 3 horas por pedido.
+var volunteerApi = app.MapGroup("/voluntarios").RequireRateLimiting("voluntarios").AddEndpointFilter(RequireVolunteer);
+volunteerApi.MapGet("resumen", async (HttpContext ctx, IOrderStore store, VolunteerDirectory directory) =>
+{
+    var s = SessionOf(ctx);
+    var delivered = (await store.GetAllAsync(includeDelivered: true))
+        .Where(o => o.Delivered && string.Equals(o.DeliveredBy, s.Usuario, StringComparison.OrdinalIgnoreCase))
+        .ToList();
+    var hours = delivered.Sum(o => o.AcceptedAt is { } a && o.DeliveredAt is { } d
+        ? Math.Clamp((d - a).TotalHours, 0, 3)
+        : 0.5);
+    return Results.Ok(new
+    {
+        nombre = s.DisplayName,
+        entregados = delivered.Count,
+        horas = Math.Round(hours * 2, MidpointRounding.AwayFromZero) / 2,
+        telefonoCoordinador = directory.CoordinatorPhone(s.MunicipalityCode),
+    });
 });
 
 // ───────────── Contactos de emergencia (ver Contacts.cs) ─────────────

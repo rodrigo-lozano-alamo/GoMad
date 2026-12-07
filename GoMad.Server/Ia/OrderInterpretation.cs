@@ -40,7 +40,20 @@ public sealed record OrderInterpretation(
     IReadOnlyList<OrderItem> Productos,
     string TextoCorregido,
     string Respuesta,
-    string Motor);
+    string Motor)
+{
+    /// <summary>
+    /// Cuánto puede costar la compra, en euros, redondeado al alza (solo con Claude; las reglas no saben precios).
+    /// Servirá para la reserva en la tarjeta cuando haya pagos (ver Reglas/Pricing.cs).
+    /// </summary>
+    public decimal? ImporteEstimado { get; init; }
+
+    /// <summary>Productos que GoMad no puede llevar (tabaco, lotería…). Los añade el servidor tras interpretar.</summary>
+    public IReadOnlyList<ProductRules.Exclusion> Excluidos { get; init; } = [];
+
+    /// <summary>Lleva alcohol: solo lo podrá aceptar un voluntario mayor de edad.</summary>
+    public bool ContieneAlcohol { get; init; }
+}
 
 public interface IOrderInterpreter
 {

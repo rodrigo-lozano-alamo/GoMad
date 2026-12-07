@@ -10,9 +10,10 @@
                 <VerticalStackLayout Spacing="8" Padding="0,24,0,18">
                     <Image Source="gomad_logo.png" HeightRequest="90" WidthRequest="90"
                            SemanticProperties.Description="Logotipo de GoMad" />
-                    <Label Text="¡Bienvenido, voluntario!" Style="{StaticResource Title}" />
-                    <Label Text="Pedidos pendientes de llevar a casa de cada persona. Desliza hacia abajo para actualizar."
+                    <Label x:Name="WelcomeLabel" Text="¡Bienvenido, voluntario!" Style="{StaticResource Title}" />
+                    <Label Text="Pedidos de tu municipio. Pulsa «Lo llevo yo» en el que vayas a llevar: entonces verás el nombre, el teléfono y la dirección. Desliza hacia abajo para actualizar."
                            Style="{StaticResource Subtitle}" />
+                    <Label x:Name="SummaryLabel" Style="{StaticResource Caption}" HorizontalTextAlignment="Center" IsVisible="False" />
                     <Label x:Name="SourceLabel" Style="{StaticResource Caption}" HorizontalTextAlignment="Center" />
                     <Button x:Name="ExitButton"
                             Text="Cerrar sesión"
@@ -29,32 +30,63 @@
                        Style="{StaticResource Subtitle}" Margin="0,40" />
             </CollectionView.EmptyView>
             <CollectionView.ItemTemplate>
-                <DataTemplate x:DataType="services:Order">
+                <DataTemplate x:DataType="services:VolunteerOrder">
                     <Border Style="{StaticResource Card}" Margin="0,0,0,4">
                         <VerticalStackLayout Spacing="10">
-                            <Label Text="{Binding NameDisplay, StringFormat='👤 {0}'}" Style="{StaticResource SectionTitle}" />
+                            <Label Text="🙋 Lo llevas tú" IsVisible="{Binding IsMineInProgress}"
+                                   FontFamily="OpenSansSemibold" TextColor="{StaticResource Success}" />
+                            <Label Text="{Binding NameDisplay, StringFormat='👤 {0}'}" IsVisible="{Binding Mine}"
+                                   Style="{StaticResource SectionTitle}" />
                             <Label Text="{Binding Text}" FontSize="22" FontFamily="OpenSansSemibold" />
                             <Label Text="{Binding AddressDisplay, StringFormat='📍 {0}'}" Style="{StaticResource Caption}" />
-                            <Label Text="{Binding CreatedAtDisplay, StringFormat='🕒 {0}'}" Style="{StaticResource Caption}" />
-                            <Grid ColumnDefinitions="*,*" ColumnSpacing="10">
-                                <Button Text="🗺  Cómo llegar"
-                                        Style="{StaticResource SecondaryButton}"
-                                        FontSize="18"
-                                        Clicked="OnDirectionsClicked"
-                                        CommandParameter="{Binding .}"
-                                        SemanticProperties.Hint="Abre el mapa con la dirección de entrega" />
-                                <Button Grid.Column="1"
-                                        Text="📞  Llamar"
-                                        Style="{StaticResource SecondaryButton}"
-                                        FontSize="18"
-                                        Clicked="OnCallClicked"
-                                        CommandParameter="{Binding .}"
-                                        SemanticProperties.Hint="Llama a la persona que ha hecho el pedido" />
-                            </Grid>
-                            <Button Text="✔  Marcar como entregado"
-                                    Clicked="OnDeliveredClicked"
+                            <Label Text="{Binding DirectionsDisplay}" IsVisible="{Binding HasDirections}" Style="{StaticResource Caption}" />
+                            <Label Text="{Binding WaitingDisplay}" Style="{StaticResource Caption}" />
+                            <Label Text="🍷 Lleva alcohol: solo voluntarios mayores de edad" IsVisible="{Binding ContainsAlcohol}"
+                                   Style="{StaticResource Caption}" />
+                            <Label Text="{Binding ContactsDisplay}" IsVisible="{Binding HasContacts}" Style="{StaticResource Caption}" />
+
+                            <!-- Pedido que nadie ha cogido todavía -->
+                            <Button Text="🙋  Lo llevo yo"
+                                    IsVisible="{Binding IsAvailable}"
+                                    Clicked="OnAcceptClicked"
                                     CommandParameter="{Binding .}"
-                                    SemanticProperties.Hint="Quita el pedido de la lista de pendientes" />
+                                    SemanticProperties.Hint="Te quedas este pedido: verás los datos de entrega y la persona verá tu nombre" />
+
+                            <!-- Pedido que lleva este voluntario -->
+                            <VerticalStackLayout Spacing="10" IsVisible="{Binding IsMineInProgress}">
+                                <Grid ColumnDefinitions="*,*" ColumnSpacing="10">
+                                    <Button Text="🗺  Cómo llegar"
+                                            Style="{StaticResource SecondaryButton}"
+                                            FontSize="18"
+                                            Clicked="OnDirectionsClicked"
+                                            CommandParameter="{Binding .}"
+                                            SemanticProperties.Hint="Abre el mapa con la dirección de entrega" />
+                                    <Button Grid.Column="1"
+                                            Text="📞  Llamar"
+                                            Style="{StaticResource SecondaryButton}"
+                                            FontSize="18"
+                                            Clicked="OnCallClicked"
+                                            CommandParameter="{Binding .}"
+                                            SemanticProperties.Hint="Llama a la persona que ha hecho el pedido" />
+                                </Grid>
+                                <Button Text="✔  Marcar como entregado"
+                                        Clicked="OnDeliveredClicked"
+                                        CommandParameter="{Binding .}"
+                                        SemanticProperties.Hint="Entregado en mano a la persona" />
+                                <Button Text="⚠  Problema en la entrega"
+                                        Style="{StaticResource SecondaryButton}"
+                                        TextColor="{StaticResource Danger}"
+                                        BorderColor="{StaticResource Danger}"
+                                        Clicked="OnProblemClicked"
+                                        CommandParameter="{Binding .}"
+                                        SemanticProperties.Hint="Te guía si la persona no abre o se encuentra mal" />
+                                <Button Text="↩  Ya no puedo llevarlo"
+                                        Style="{StaticResource SecondaryButton}"
+                                        FontSize="18"
+                                        Clicked="OnReleaseClicked"
+                                        CommandParameter="{Binding .}"
+                                        SemanticProperties.Hint="Devuelve el pedido a la lista para que lo lleve otro voluntario" />
+                            </VerticalStackLayout>
                         </VerticalStackLayout>
                     </Border>
                 </DataTemplate>

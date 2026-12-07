@@ -1,0 +1,62 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+             x:Class="GoMad.ContactRequestPage"
+             Title="Soy contacto de emergencias">
+    <ScrollView>
+        <VerticalStackLayout Spacing="18" Padding="20,24,20,40">
+            <Label Text="Ser contacto de emergencias" Style="{StaticResource Title}" />
+            <Label Text="Si eres familiar o vecino de alguien que usa GoMad, puedes ser su contacto de emergencia: si el voluntario no consigue que abra la puerta, te llamará a ti."
+                   Style="{StaticResource Subtitle}" />
+            <Label Text="Pídele su código GoMad (lo ve en «Mis contactos de emergencia»). Cuando envíes la solicitud, tendrá que aceptarla en su teléfono."
+                   Style="{StaticResource Caption}" />
+
+            <VerticalStackLayout Spacing="8">
+                <Label Text="Su código GoMad" Style="{StaticResource FieldLabel}" />
+                <Border Style="{StaticResource Field}">
+                    <Entry x:Name="CodeEntry"
+                           Placeholder="Ejemplo: 7KQ4-X9PA"
+                           Keyboard="Plain"
+                           MaxLength="12"
+                           ReturnType="Next"
+                           SemanticProperties.Description="Código GoMad de la persona" />
+                </Border>
+            </VerticalStackLayout>
+
+            <VerticalStackLayout Spacing="8">
+                <Label Text="Tu nombre" Style="{StaticResource FieldLabel}" />
+                <Border Style="{StaticResource Field}">
+                    <Entry x:Name="NameEntry"
+                           Placeholder="Ejemplo: Laura (su hija)"
+                           Keyboard="Text"
+                           MaxLength="60"
+                           ReturnType="Next"
+                           SemanticProperties.Description="Tu nombre"
+                           SemanticProperties.Hint="Pon también quién eres para esa persona, para que te reconozca" />
+                </Border>
+            </VerticalStackLayout>
+
+            <VerticalStackLayout Spacing="8">
+                <Label Text="Tu teléfono" Style="{StaticResource FieldLabel}" />
+                <Border Style="{StaticResource Field}">
+                    <Entry x:Name="PhoneEntry"
+                           Placeholder="Ejemplo: 612 345 678"
+                           Keyboard="Telephone"
+                           MaxLength="20"
+                           ReturnType="Done"
+                           SemanticProperties.Description="Tu teléfono" />
+                </Border>
+            </VerticalStackLayout>
+
+            <Label x:Name="ErrorLabel" TextColor="{StaticResource Danger}" IsVisible="False" FontSize="18" />
+
+            <Button x:Name="SendButton" Text="📨  Enviar solicitud" Clicked="OnSendClicked" />
+
+            <Label Text="Tu nombre y tu teléfono solo los verán esa persona y el voluntario que le lleve un pedido."
+                   Style="{StaticResource Caption}" />
+
+            <Label x:Name="RequestsTitle" Text="Tus solicitudes" Style="{StaticResource SectionTitle}" IsVisible="False" Margin="0,12,0,0" />
+            <VerticalStackLayout x:Name="RequestsList" Spacing="10" />
+        </VerticalStackLayout>
+    </ScrollView>
+</ContentPage>

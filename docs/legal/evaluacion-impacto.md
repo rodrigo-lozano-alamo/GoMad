@@ -9,17 +9,17 @@
 
 Personas mayores dictan o escriben un pedido en la app. El teléfono convierte la voz en texto y el servidor lo
 interpreta (con reglas o, opcionalmente, con la API de Claude) y lo guarda junto con su nombre, teléfono y
-dirección. Los voluntarios del municipio ven el pedido, llaman a la persona, compran y entregan. El pedido se
-borra 30 días después. Flujo y sistemas: ver el `README.md` del repositorio y `docs/NUBE.md`.
+dirección. Los voluntarios del municipio ven solo la lista y el código postal; el que acepta el pedido ve sus datos, compra y
+entrega. El historial se guarda mientras la persona use GoMad y se borra con «Borrar mis datos». Flujo y sistemas: ver el `README.md` del repositorio y `docs/NUBE.md`.
 
 ## 2. Necesidad y proporcionalidad
 
 | Pregunta | Respuesta |
 |---|---|
 | ¿Hace falta cada dato? | Nombre, teléfono y dirección: imprescindibles para entregar y avisar. Contenido del pedido: es el servicio. No se piden DNI, fecha de nacimiento, ubicación ni datos bancarios. |
-| ¿Se puede evitar el dato de salud? | No del todo: la persona decide qué pide. Se minimiza: no se pregunta por enfermedades y el pedido se borra a los 30 días. |
+| ¿Se puede evitar el dato de salud? | No del todo: la persona decide qué pide. Se minimiza: no se pregunta por enfermedades, no se llevan medicamentos con receta y solo el voluntario que acepta ve quién pide. |
 | ¿Quién accede? | Solo los voluntarios del municipio del código postal. |
-| ¿Cuánto tiempo? | 30 días tras la entrega, con borrado automático. |
+| ¿Cuánto tiempo? | Mientras la persona use GoMad (decisión del piloto, pregunta S7); se borra todo con «Borrar mis datos». Configurable (`Privacidad:DiasPedidosEntregados` y `DiasPedidosSinEntregar`). |
 | ¿Cómo se informa? | Política de privacidad en lenguaje sencillo, con resumen; casilla de consentimiento explícito; se puede leer desde la app. |
 | ¿Cómo ejerce derechos? | «Borrar mis datos» en la app y en la web; correo; un familiar puede ayudar. |
 

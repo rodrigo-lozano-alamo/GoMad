@@ -34,6 +34,19 @@
                        TextColor="{StaticResource Primary}" />
             </Border>
 
+            <!-- Cómo van los pedidos en curso («Lucía te lleva tu pedido») -->
+            <Border x:Name="OrderStatusCard" Style="{StaticResource Card}" IsVisible="False" Padding="16,12">
+                <Label x:Name="OrderStatusLabel" FontSize="20" FontFamily="OpenSansSemibold"
+                       TextColor="{StaticResource Primary}" />
+            </Border>
+
+            <!-- Alguien quiere ser su contacto de emergencia -->
+            <Button x:Name="ContactRequestBanner"
+                    IsVisible="False"
+                    Style="{StaticResource SecondaryButton}"
+                    Clicked="OnEmergencyContactsClicked"
+                    SemanticProperties.Hint="Abre tus contactos de emergencia para aceptar o rechazar la solicitud" />
+
             <!-- Micrófono -->
             <Border Style="{StaticResource Card}" Padding="20,28">
                 <VerticalStackLayout Spacing="20">
@@ -61,7 +74,7 @@
                            HorizontalTextAlignment="Center"
                            TextColor="{StaticResource Primary}" />
 
-                    <Label Text="Por ejemplo: «Necesito una barra de pan, un litro de leche y mis medicinas de la farmacia»."
+                    <Label Text="Por ejemplo: «Necesito una barra de pan, un litro de leche y un paquete de pañuelos». Si prefieres, también puedes escribirlo abajo."
                            Style="{StaticResource Caption}"
                            HorizontalTextAlignment="Center" />
                 </VerticalStackLayout>
@@ -121,7 +134,13 @@
                     Clicked="OnMyOrdersClicked"
                     SemanticProperties.Hint="Ver los pedidos que ya has hecho y repetir alguno" />
 
-            <Button Text="📞  Llamar para pedir ayuda"
+            <Button Text="🆘  Mis contactos de emergencia"
+                    Style="{StaticResource SecondaryButton}"
+                    Clicked="OnEmergencyContactsClicked"
+                    SemanticProperties.Hint="Familiares o vecinos a los que el voluntario puede llamar si no abres la puerta" />
+
+            <Button x:Name="HelpButton"
+                    Text="📞  Llamar para pedir ayuda"
                     Style="{StaticResource HelpButton}"
                     Clicked="OnHelpCallClicked"
                     SemanticProperties.Description="Llamar para pedir ayuda"

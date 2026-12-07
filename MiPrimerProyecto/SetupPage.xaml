@@ -57,15 +57,41 @@
                     </VerticalStackLayout>
 
                     <VerticalStackLayout Spacing="8">
-                        <Label Text="Calle, número y piso" Style="{StaticResource FieldLabel}" />
+                        <Label Text="Calle y número" Style="{StaticResource FieldLabel}" />
                         <Border Style="{StaticResource Field}">
                             <Entry x:Name="StreetEntry"
-                                   Placeholder="Ejemplo: Calle Mayor 5, 2ºB"
+                                   Placeholder="Ejemplo: Calle Real 5"
                                    Keyboard="Text"
                                    MaxLength="120"
-                                   ReturnType="Done"
-                                   SemanticProperties.Description="Calle, número y piso"
+                                   ReturnType="Next"
+                                   SemanticProperties.Description="Calle y número"
                                    SemanticProperties.Hint="Dirección donde vives" />
+                        </Border>
+                    </VerticalStackLayout>
+
+                    <VerticalStackLayout Spacing="8">
+                        <Label Text="Piso y puerta (si tienes)" Style="{StaticResource FieldLabel}" />
+                        <Border Style="{StaticResource Field}">
+                            <Entry x:Name="FloorEntry"
+                                   Placeholder="Ejemplo: 2º B"
+                                   Keyboard="Text"
+                                   MaxLength="40"
+                                   ReturnType="Next"
+                                   SemanticProperties.Description="Piso y puerta"
+                                   SemanticProperties.Hint="Déjalo en blanco si vives en una casa" />
+                        </Border>
+                    </VerticalStackLayout>
+
+                    <VerticalStackLayout Spacing="8">
+                        <Label Text="Cómo llegar (si hace falta)" Style="{StaticResource FieldLabel}" />
+                        <Border Style="{StaticResource Field}">
+                            <Entry x:Name="DirectionsEntry"
+                                   Placeholder="Ejemplo: Urbanización La Navata, el timbre no funciona"
+                                   Keyboard="Text"
+                                   MaxLength="300"
+                                   ReturnType="Done"
+                                   SemanticProperties.Description="Indicaciones para llegar"
+                                   SemanticProperties.Hint="El nombre de la urbanización, cómo llamar al timbre o cualquier cosa que ayude al voluntario" />
                         </Border>
                     </VerticalStackLayout>
 
@@ -99,9 +125,9 @@
                                   Scale="1.5"
                                   VerticalOptions="Center"
                                   CheckedChanged="OnPrivacyCheckedChanged"
-                                  SemanticProperties.Description="Acepto la política de privacidad y que GoMad guarde mis datos y mis pedidos, que pueden incluir medicinas" />
+                                  SemanticProperties.Description="Acepto la política de privacidad y que GoMad guarde mis datos y mis pedidos, que pueden incluir productos de farmacia" />
                         <Label Grid.Column="1"
-                               Text="He leído la política de privacidad y acepto que GoMad guarde mi nombre, teléfono y dirección, y lo que pida (que puede incluir medicinas), para traerme los pedidos. Solo lo verán los voluntarios de mi zona."
+                               Text="He leído la política de privacidad y acepto que GoMad guarde mi nombre, teléfono y dirección, y lo que pida (que puede incluir productos de farmacia), para traerme los pedidos. Mi nombre, mi teléfono y mi dirección solo los verá el voluntario que lleve cada pedido."
                                VerticalOptions="Center"
                                AutomationProperties.IsInAccessibleTree="False">
                             <Label.GestureRecognizers>
@@ -122,7 +148,8 @@
                     Clicked="OnContinueClicked"
                     SemanticProperties.Hint="Guarda tus datos y abre la pantalla para hacer pedidos" />
 
-            <Button Text="📞  Llamar para pedir ayuda"
+            <Button x:Name="HelpButton"
+                    Text="📞  Llamar para pedir ayuda"
                     Style="{StaticResource HelpButton}"
                     Clicked="OnHelpCallClicked"
                     SemanticProperties.Description="Llamar para pedir ayuda"
@@ -154,6 +181,14 @@
                         Style="{StaticResource SecondaryButton}"
                         Clicked="OnVolunteerClicked"
                         SemanticProperties.Hint="Abre la lista de pedidos que hay que entregar. No hace falta rellenar los datos de arriba" />
+                <Label Text="¿Quieres ser el contacto de emergencias de un familiar o vecino que usa GoMad?"
+                       Style="{StaticResource Caption}"
+                       HorizontalTextAlignment="Center"
+                       Margin="0,12,0,0" />
+                <Button Text="🆘  Soy contacto de emergencias"
+                        Style="{StaticResource SecondaryButton}"
+                        Clicked="OnEmergencyContactClicked"
+                        SemanticProperties.Hint="Pide ser el contacto de emergencias de una persona con su identificador GoMad. No hace falta rellenar los datos de arriba" />
             </VerticalStackLayout>
         </VerticalStackLayout>
     </ScrollView>
