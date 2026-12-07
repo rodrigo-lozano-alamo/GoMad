@@ -21,6 +21,7 @@ public partial class MainClientPage : ContentPage
     bool isBusy;
     bool isSending;
     bool isPulsing;
+    bool isInterpreting; // esperando a que el servidor interprete lo dictado
     string committedText = string.Empty; // texto que ya había antes de empezar a hablar
     TaskCompletionSource? recognitionCompleted;
 
@@ -204,11 +205,62 @@ public partial class MainClientPage : ContentPage
         }
 
         heard = char.ToUpper(heard[0], CultureInfo.CurrentCulture) + heard[1..];
-        OrderEditor.Text = Combine(committedText, heard);
+        _ = ApplyHeardAsync(heard, speakResult);
+    }
+
+    /// <summary>
+    /// El servidor interpreta lo dicho (¿es un pedido o ha pulsado sin querer?, ver GoMad.Server/Ia). Si no hay
+    /// servidor o no responde, se sigue como siempre: se añade lo oído y la persona lo revisa antes de enviar.
+    /// </summary>
+    async Task ApplyHeardAsync(string heard, bool speakResult)
+    {
+        var previous = committedText;
+        isInterpreting = true;
+        UpdateActionButtons();
+        StatusLabel.Text = "Un momento, estoy entendiendo tu pedido…";
+        OrderInterpretation? result;
+        try
+        {
+            result = await OrderService.InterpretAsync(heard);
+        }
+        finally
+        {
+            isInterpreting = false;
+        }
+
+        if (result is { IsNotAnOrder: true })
+        {
+            OrderEditor.Text = previous;
+            UpdateActionButtons();
+            StatusLabel.Text = previous.Length > 0
+                ? "No he añadido nada. Tu pedido sigue como estaba."
+                : "No se ha enviado nada. Cuando quieras pedir algo, toca «Hablar».";
+            if (speakResult)
+                _ = Speaker.SpeakAsync(string.IsNullOrWhiteSpace(result.Respuesta)
+                    ? "Parece que no querías hacer un pedido. No se ha enviado nada."
+                    : result.Respuesta);
+            return;
+        }
+
+        var text = string.IsNullOrWhiteSpace(result?.TextoCorregido) ? heard : result.TextoCorregido.Trim();
+        OrderEditor.Text = Combine(previous, text);
+        UpdateActionButtons();
+
+        if (result is { IsUnclear: true })
+        {
+            StatusLabel.Text = "No estoy seguro de haberte entendido. Revisa el texto: si está bien, toca «Enviar pedido»; si no, «Borrar».";
+            if (speakResult)
+                _ = Speaker.SpeakAsync(string.IsNullOrWhiteSpace(result.Respuesta)
+                    ? "No estoy seguro de haberte entendido. Revisa tu pedido."
+                    : result.Respuesta);
+            return;
+        }
 
         StatusLabel.Text = "¡Entendido! Revisa tu pedido y toca «Enviar pedido».";
         if (speakResult)
-            _ = Speaker.SpeakAsync($"He entendido: {OrderEditor.Text}. Si está bien, toca Enviar pedido.");
+            _ = Speaker.SpeakAsync(!string.IsNullOrWhiteSpace(result?.Respuesta) && previous.Length == 0
+                ? result.Respuesta
+                : $"He entendido: {OrderEditor.Text}. Si está bien, toca Enviar pedido.");
     }
 
     void SetListeningUi(bool listening)
@@ -277,13 +329,13 @@ public partial class MainClientPage : ContentPage
     void UpdateActionButtons()
     {
         bool hasText = !string.IsNullOrWhiteSpace(OrderEditor.Text);
-        bool idle = !isListening && !isSending;
+        bool idle = !isListening && !isSending && !isInterpreting;
 
         SendButton.IsEnabled = hasText && idle;
         ReadBackButton.IsEnabled = hasText && idle;
         ClearButton.IsEnabled = hasText && idle;
         OrderEditor.IsReadOnly = !idle;
-        MicButton.IsEnabled = !isSending;
+        MicButton.IsEnabled = !isSending && !isInterpreting;
         MyOrdersButton.IsEnabled = idle;
     }
 

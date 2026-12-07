@@ -75,19 +75,20 @@ public static class PasswordHasher
     }
 }
 
-/// <summary>Comprueba usuarios y guarda las sesiones abiertas (en memoria: al reiniciar el servidor hay que volver a entrar).</summary>
+/// <summary>Comprueba usuarios y abre, busca y cierra sesiones (guardadas en <see cref="ISessionStore"/>).</summary>
 public sealed class VolunteerDirectory
 {
     static readonly TimeSpan SessionLength = TimeSpan.FromHours(12);
 
     readonly Dictionary<string, MunicipalityConfig> municipalities;
     readonly List<VolunteerAccountConfig> accounts;
-    readonly ConcurrentDictionary<string, VolunteerSession> sessions = new();
+    readonly ISessionStore sessions;
     // Para que comprobar un usuario inexistente tarde lo mismo que uno real (no se puede saber qué usuarios existen).
     readonly string dummyHash = PasswordHasher.Hash("no-existe");
 
-    public VolunteerDirectory(IConfiguration config)
+    public VolunteerDirectory(IConfiguration config, ISessionStore sessions)
     {
+        this.sessions = sessions;
         municipalities = new(StringComparer.OrdinalIgnoreCase);
         foreach (var section in config.GetSection("Municipios").GetChildren())
             municipalities[section.Key] = section.Get<MunicipalityConfig>() ?? new();
@@ -101,7 +102,7 @@ public sealed class VolunteerDirectory
         municipalities.Values.FirstOrDefault(m => m.CodigosPostales.Any(p => postalCode.StartsWith(p, StringComparison.Ordinal)))?.Nombre;
 
     /// <summary>Devuelve (token, sesión), o un error: "credenciales" o "municipio".</summary>
-    public (string? Token, VolunteerSession? Session, string? Error) Login(VolunteerLogin login)
+    public async Task<(string? Token, VolunteerSession? Session, string? Error)> LoginAsync(VolunteerLogin login)
     {
         var user = (login.Usuario ?? "").Trim();
         var account = accounts.FirstOrDefault(a => string.Equals(a.Usuario, user, StringComparison.OrdinalIgnoreCase));
@@ -115,36 +116,54 @@ public sealed class VolunteerDirectory
             || !account.Municipios.Contains(code, StringComparer.OrdinalIgnoreCase))
             return (null, null, "municipio");
 
-        var token = ContactStore.NewToken();
+        var token = SecretTokens.New();
         var session = new VolunteerSession(account.Usuario, code, municipality.Nombre,
             [.. municipality.CodigosPostales], DateTime.UtcNow + SessionLength);
-        sessions[Hash(token)] = session;
-        RemoveExpired();
+        await sessions.SaveAsync(SecretTokens.Hash(token), session);
         return (token, session, null);
     }
 
-    public VolunteerSession? Find(string? token)
+    public async Task<VolunteerSession?> FindAsync(string? token)
     {
-        if (string.IsNullOrEmpty(token) || !sessions.TryGetValue(Hash(token), out var session))
+        if (string.IsNullOrEmpty(token))
+            return null;
+        var key = SecretTokens.Hash(token);
+        var session = await sessions.FindAsync(key);
+        if (session is null)
             return null;
         if (session.ExpiresAt > DateTime.UtcNow)
             return session;
-        sessions.TryRemove(Hash(token), out _);
+        await sessions.RemoveAsync(key);
         return null;
     }
 
-    public void Logout(string? token)
+    public async Task LogoutAsync(string? token)
     {
         if (!string.IsNullOrEmpty(token))
-            sessions.TryRemove(Hash(token), out _);
+            await sessions.RemoveAsync(SecretTokens.Hash(token));
     }
+}
 
-    void RemoveExpired()
+/// <summary>Sesiones en la memoria del servidor: al reiniciarlo, los voluntarios tienen que volver a entrar.</summary>
+public sealed class InMemorySessionStore : ISessionStore
+{
+    readonly ConcurrentDictionary<string, VolunteerSession> sessions = new();
+
+    public Task SaveAsync(string key, VolunteerSession session)
     {
-        foreach (var (key, s) in sessions)
+        foreach (var (k, s) in sessions)
             if (s.ExpiresAt <= DateTime.UtcNow)
-                sessions.TryRemove(key, out _);
+                sessions.TryRemove(k, out _);
+        sessions[key] = session;
+        return Task.CompletedTask;
     }
 
-    static string Hash(string token) => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(token)));
+    public Task<VolunteerSession?> FindAsync(string key) =>
+        Task.FromResult(sessions.TryGetValue(key, out var s) ? s : null);
+
+    public Task RemoveAsync(string key)
+    {
+        sessions.TryRemove(key, out _);
+        return Task.CompletedTask;
+    }
 }

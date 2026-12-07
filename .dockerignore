@@ -1,0 +1,11 @@
+# Lo que NO se mete en la imagen del servidor.
+**/bin/
+**/obj/
+**/.vs/
+**/.vscode/
+GoMad.Server/datos/
+MiPrimerProyecto/
+imagenes/
+docs/
+.git/
+*.md

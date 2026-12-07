@@ -33,10 +33,13 @@
 		<!-- Display name -->
 		<ApplicationTitle>GoMad</ApplicationTitle>
 
-		<!-- App Identifier -->
-		<ApplicationId>com.companyname.miprimerproyecto</ApplicationId>
+		<!-- Identificador de la app en Google Play y App Store. ⚠ Se puede cambiar HASTA la primera publicación;
+		     después ya no (sería otra app y se perderían las instalaciones). Ver docs/PUBLICACION.md. -->
+		<ApplicationId>es.gomad.app</ApplicationId>
 
-		<!-- Versions -->
+		<!-- Versiones. ApplicationDisplayVersion es la que ve la gente (1.0, 1.1…).
+		     ApplicationVersion es un número entero que hay que SUBIR en cada envío a las tiendas (1, 2, 3…).
+		     Se pueden pasar al compilar: -p:ApplicationDisplayVersion=1.1 -p:ApplicationVersion=5 -->
 		<ApplicationDisplayVersion>1.0</ApplicationDisplayVersion>
 		<ApplicationVersion>1</ApplicationVersion>
 
@@ -48,6 +51,25 @@
 		<SupportedOSPlatformVersion Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'android'">21.0</SupportedOSPlatformVersion>
 		<SupportedOSPlatformVersion Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'windows'">10.0.17763.0</SupportedOSPlatformVersion>
 		<TargetPlatformMinVersion Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'windows'">10.0.17763.0</TargetPlatformMinVersion>
+	</PropertyGroup>
+
+	<!-- ───────── Publicación en Google Play (ver docs/PUBLICACION.md) ─────────
+	     Google Play solo acepta .aab. La firma se pasa al compilar o con variables de entorno; el fichero
+	     .keystore y sus contraseñas NUNCA van a git (.gitignore ya los excluye):
+	       dotnet publish MiPrimerProyecto -f net10.0-android -c Release
+	         -p:AndroidSigningKeyStore=C:\ruta\gomad.keystore -p:AndroidSigningKeyAlias=gomad
+	         -p:AndroidSigningKeyPass=env:GOMAD_KEY_PASS -p:AndroidSigningStorePass=env:GOMAD_KEY_PASS -->
+	<PropertyGroup Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'android' And '$(Configuration)' == 'Release'">
+		<AndroidPackageFormat>aab</AndroidPackageFormat>
+		<AndroidKeyStore Condition="'$(AndroidSigningKeyStore)' != ''">true</AndroidKeyStore>
+	</PropertyGroup>
+
+	<!-- ───────── Publicación en App Store (solo desde un Mac, o Windows emparejado con un Mac) ─────────
+	     dotnet publish MiPrimerProyecto -f net10.0-ios -c Release -p:IncludeApple=true
+	       -p:CodesignKey="Apple Distribution: …" -p:CodesignProvision="GoMad App Store" -->
+	<PropertyGroup Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'ios' And '$(Configuration)' == 'Release'">
+		<RuntimeIdentifier>ios-arm64</RuntimeIdentifier>
+		<ArchiveOnBuild>true</ArchiveOnBuild>
 	</PropertyGroup>
 
 	<ItemGroup>

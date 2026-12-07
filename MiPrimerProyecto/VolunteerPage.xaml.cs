@@ -1,4 +1,5 @@
 using System.Collections.ObjectModel;
+using System.Text.Json;
 using GoMad.Services;
 using Microsoft.Maui.Accessibility;
 using Microsoft.Maui.ApplicationModel;
@@ -8,30 +9,29 @@ using Microsoft.Maui.Storage;
 namespace GoMad;
 
 /// <summary>
-/// Pantalla de los voluntarios: pedidos pendientes con la dirección de entrega de cada persona.
-/// Solo se entra desde la pantalla de registro (antes de rellenar datos de usuario) y,
-/// si hay servidor, con el código de voluntario.
+/// Pantalla de los voluntarios: pedidos pendientes de su municipio con la dirección de entrega de cada persona.
+/// Solo se entra desde la pantalla de registro (antes de rellenar datos de usuario) y, si hay servidor,
+/// iniciando sesión (<see cref="VolunteerLoginPage"/>). La sesión dura 12 horas y se recuerda en el teléfono.
 /// </summary>
 public partial class VolunteerPage : ContentPage
 {
-    const string KeyStorageName = "VolunteerKey";
+    const string SessionStorageName = "VolunteerSession";
 
-    string? volunteerKey;
+    readonly VolunteerSession? session;
     bool isLoading;
     readonly ObservableCollection<Order> orders = [];
 
-    VolunteerPage(string? volunteerKey)
+    public VolunteerPage(VolunteerSession? session)
     {
         InitializeComponent();
-        this.volunteerKey = volunteerKey;
+        this.session = session;
         OrdersList.ItemsSource = orders;
         ExitButton.IsVisible = OrderService.HasServer;
+        if (session is not null)
+            Title = $"Voluntarios · {session.NombreMunicipio}";
     }
 
-    /// <summary>
-    /// Pide el código de voluntario (si hace falta), lo comprueba y abre la pantalla.
-    /// El código se recuerda en este teléfono para no tener que escribirlo cada vez.
-    /// </summary>
+    /// <summary>Abre los pedidos si ya hay una sesión guardada; si no, el inicio de sesión.</summary>
     public static async Task OpenAsync(Page from)
     {
         if (!OrderService.HasServer)
@@ -40,40 +40,8 @@ public partial class VolunteerPage : ContentPage
             return;
         }
 
-        var key = await LoadKeyAsync();
-        string? message = null;
-        while (true)
-        {
-            if (string.IsNullOrWhiteSpace(key))
-            {
-                key = await from.DisplayPromptAsync(
-                    "Acceso de voluntarios",
-                    message ?? "Escribe el código de voluntario que te ha dado GoMad.",
-                    accept: "Entrar", cancel: "Cancelar",
-                    placeholder: "Código", maxLength: 64, keyboard: Keyboard.Text);
-                if (string.IsNullOrWhiteSpace(key))
-                    return;
-                key = key.Trim();
-            }
-
-            var result = await OrderService.GetPendingDeliveriesAsync(key);
-            switch (result.Status)
-            {
-                case ServerStatus.Unauthorized:
-                    RemoveKey();
-                    key = null;
-                    message = "El código no es correcto. Inténtalo de nuevo.";
-                    continue;
-                case ServerStatus.Unreachable:
-                    await from.DisplayAlertAsync("Sin conexión",
-                        "No se puede conectar con GoMad. Comprueba que tienes internet e inténtalo otra vez.", "Entendido");
-                    return;
-                default:
-                    await SaveKeyAsync(key);
-                    await from.Navigation.PushAsync(new VolunteerPage(key));
-                    return;
-            }
-        }
+        var saved = await LoadSessionAsync();
+        await from.Navigation.PushAsync(saved is null ? new VolunteerLoginPage() : new VolunteerPage(saved));
     }
 
     protected override async void OnAppearing()
@@ -95,11 +63,11 @@ public partial class VolunteerPage : ContentPage
         isLoading = true;
         try
         {
-            var result = await OrderService.GetPendingDeliveriesAsync(volunteerKey);
+            var result = await OrderService.GetPendingDeliveriesAsync(session?.Token);
             switch (result.Status)
             {
                 case ServerStatus.Unauthorized:
-                    await ExpiredKeyAsync();
+                    await ExpiredSessionAsync();
                     return;
                 case ServerStatus.Unreachable:
                     SourceLabel.Text = "⚠ Sin conexión con GoMad. Desliza hacia abajo para reintentar.";
@@ -108,7 +76,7 @@ public partial class VolunteerPage : ContentPage
                     SourceLabel.Text = "Modo de prueba (sin servidor): pedidos hechos en este teléfono.";
                     break;
                 default:
-                    SourceLabel.Text = $"Actualizado a las {DateTime.Now:HH:mm}.";
+                    SourceLabel.Text = $"{session?.NombreMunicipio} · Actualizado a las {DateTime.Now:HH:mm}.";
                     break;
             }
 
@@ -177,7 +145,7 @@ public partial class VolunteerPage : ContentPage
             return;
 
         button.IsEnabled = false;
-        var status = await OrderService.MarkDeliveredAsync(order, volunteerKey);
+        var status = await OrderService.MarkDeliveredAsync(order, session?.Token);
         switch (status)
         {
             case ServerStatus.Ok or ServerStatus.NotConfigured or ServerStatus.NotFound:
@@ -185,7 +153,7 @@ public partial class VolunteerPage : ContentPage
                 SemanticScreenReader.Announce("Pedido marcado como entregado");
                 break;
             case ServerStatus.Unauthorized:
-                await ExpiredKeyAsync();
+                await ExpiredSessionAsync();
                 break;
             default:
                 button.IsEnabled = true;
@@ -197,25 +165,29 @@ public partial class VolunteerPage : ContentPage
 
     async void OnExitClicked(object? sender, EventArgs e)
     {
-        RemoveKey();
+        if (session is not null)
+            await OrderService.LogoutVolunteerAsync(session.Token);
+        RemoveSession();
         await Navigation.PopAsync();
     }
 
-    /// <summary>El código ha dejado de valer (lo han cambiado en el servidor).</summary>
-    async Task ExpiredKeyAsync()
+    /// <summary>La sesión ha caducado (dura 12 horas) o el servidor se ha reiniciado.</summary>
+    async Task ExpiredSessionAsync()
     {
-        RemoveKey();
-        await DisplayAlertAsync("Código no válido",
-            "El código de voluntario ha cambiado. Vuelve a entrar con el código nuevo.", "Entendido");
+        RemoveSession();
+        await DisplayAlertAsync("Vuelve a entrar",
+            "Tu sesión de voluntario ha caducado. Entra otra vez con tu usuario, tu contraseña y el código de tu municipio.", "Entendido");
+        Navigation.InsertPageBefore(new VolunteerLoginPage(), this);
         await Navigation.PopAsync();
     }
 
-    // El código se guarda cifrado (SecureStorage). Si el dispositivo no lo permite, simplemente se pedirá cada vez.
-    static async Task<string?> LoadKeyAsync()
+    // La sesión se guarda cifrada (SecureStorage). Si el dispositivo no lo permite, simplemente se pedirá cada vez.
+    static async Task<VolunteerSession?> LoadSessionAsync()
     {
         try
         {
-            return await SecureStorage.Default.GetAsync(KeyStorageName);
+            var json = await SecureStorage.Default.GetAsync(SessionStorageName);
+            return string.IsNullOrEmpty(json) ? null : JsonSerializer.Deserialize(json, OrderJsonContext.Default.VolunteerSession);
         }
         catch (Exception)
         {
@@ -223,22 +195,23 @@ public partial class VolunteerPage : ContentPage
         }
     }
 
-    static async Task SaveKeyAsync(string key)
+    public static async Task SaveSessionAsync(VolunteerSession session)
     {
         try
         {
-            await SecureStorage.Default.SetAsync(KeyStorageName, key);
+            await SecureStorage.Default.SetAsync(SessionStorageName, JsonSerializer.Serialize(session, OrderJsonContext.Default.VolunteerSession));
         }
         catch (Exception)
         {
         }
     }
 
-    static void RemoveKey()
+    static void RemoveSession()
     {
         try
         {
-            SecureStorage.Default.Remove(KeyStorageName);
+            SecureStorage.Default.Remove(SessionStorageName);
+            SecureStorage.Default.Remove("VolunteerKey"); // Código de versiones antiguas de la app.
         }
         catch (Exception)
         {

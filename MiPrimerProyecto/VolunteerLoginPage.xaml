@@ -1,0 +1,72 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+             x:Class="GoMad.VolunteerLoginPage"
+             Title="Acceso de voluntarios">
+    <ScrollView>
+        <VerticalStackLayout Padding="24,24,24,40" Spacing="22" MaximumWidthRequest="640">
+
+            <Image Source="gomad_logo.png" HeightRequest="100" WidthRequest="100"
+                   SemanticProperties.Description="Logotipo de GoMad" />
+
+            <Label Text="Acceso de voluntarios" Style="{StaticResource Title}" />
+            <Label Text="Entra con el usuario y la contraseña que te ha dado GoMad y el código del municipio en el que repartes."
+                   Style="{StaticResource Subtitle}" />
+
+            <Border Style="{StaticResource Card}">
+                <VerticalStackLayout Spacing="18">
+
+                    <VerticalStackLayout Spacing="8">
+                        <Label Text="Usuario" Style="{StaticResource FieldLabel}" />
+                        <Border Style="{StaticResource Field}">
+                            <Entry x:Name="UserEntry"
+                                   Placeholder="Ejemplo: voluntario@gmail.com"
+                                   Keyboard="Email"
+                                   IsSpellCheckEnabled="False"
+                                   IsTextPredictionEnabled="False"
+                                   MaxLength="100"
+                                   ReturnType="Next"
+                                   SemanticProperties.Description="Usuario"
+                                   SemanticProperties.Hint="El usuario que te ha dado GoMad, normalmente tu correo" />
+                        </Border>
+                    </VerticalStackLayout>
+
+                    <VerticalStackLayout Spacing="8">
+                        <Label Text="Contraseña" Style="{StaticResource FieldLabel}" />
+                        <Border Style="{StaticResource Field}">
+                            <Entry x:Name="PasswordEntry"
+                                   IsPassword="True"
+                                   MaxLength="200"
+                                   ReturnType="Next"
+                                   SemanticProperties.Description="Contraseña" />
+                        </Border>
+                    </VerticalStackLayout>
+
+                    <VerticalStackLayout Spacing="8">
+                        <Label Text="Código del municipio" Style="{StaticResource FieldLabel}" />
+                        <Border Style="{StaticResource Field}">
+                            <Entry x:Name="MunicipalityEntry"
+                                   Placeholder="5 cifras (no es el código postal)"
+                                   Keyboard="Numeric"
+                                   MaxLength="5"
+                                   ReturnType="Done"
+                                   Completed="OnLoginClicked"
+                                   SemanticProperties.Description="Código del municipio"
+                                   SemanticProperties.Hint="Cinco números que te ha dado GoMad. No es el código postal" />
+                        </Border>
+                    </VerticalStackLayout>
+
+                    <Label x:Name="ErrorLabel" IsVisible="False" TextColor="{StaticResource Danger}"
+                           Style="{StaticResource FieldLabel}" />
+
+                    <ActivityIndicator x:Name="BusyIndicator" IsVisible="False" IsRunning="False" />
+
+                    <Button x:Name="LoginButton"
+                            Text="Entrar"
+                            Clicked="OnLoginClicked"
+                            SemanticProperties.Hint="Comprueba tus datos y abre la lista de pedidos de tu municipio" />
+                </VerticalStackLayout>
+            </Border>
+        </VerticalStackLayout>
+    </ScrollView>
+</ContentPage>

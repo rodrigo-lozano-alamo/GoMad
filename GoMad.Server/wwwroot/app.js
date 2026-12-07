@@ -354,6 +354,7 @@ $("privacy").addEventListener("change", () => {
 
 const orderBox = $("order");
 let isSending = false;
+let isInterpreting = false; // Esperando a que el servidor interprete lo dictado.
 
 function openMain() {
   const p = loadProfile();
@@ -369,11 +370,11 @@ function openMain() {
 
 function updateActionButtons() {
   const hasText = orderBox.value.trim().length > 0;
-  const idle = !recognizer.listening && !isSending;
+  const idle = !recognizer.listening && !isSending && !isInterpreting;
   $("send").disabled = !(hasText && idle);
   $("read-back").disabled = !(hasText && idle);
   $("clear").disabled = !(hasText && idle);
-  $("mic").disabled = isSending;
+  $("mic").disabled = isSending || isInterpreting;
   orderBox.readOnly = !idle;
 }
 
@@ -506,7 +507,7 @@ async function startListening() {
   }
 }
 
-function finishListening(heard) {
+async function finishListening(heard) {
   setListeningUi(false);
   vibrate();
 
@@ -519,11 +520,53 @@ function finishListening(heard) {
   }
 
   heard = heard[0].toLocaleUpperCase("es-ES") + heard.slice(1);
-  orderBox.value = combine(recognizer.committed, heard);
+
+  // El servidor interpreta lo dicho: ¿es un pedido o ha pulsado sin querer? (ver GoMad.Server/Ia).
+  // Si no responde, se sigue como siempre: se añade lo oído y la persona lo revisa.
+  isInterpreting = true;
   updateActionButtons();
+  $("status").textContent = "Un momento, estoy entendiendo tu pedido…";
+  const result = await interpretOrder(heard);
+  isInterpreting = false;
+
+  if (result?.tipo === "no_es_pedido") {
+    orderBox.value = recognizer.committed;
+    updateActionButtons();
+    $("status").textContent = recognizer.committed
+      ? "No he añadido nada. Tu pedido sigue como estaba."
+      : "No se ha enviado nada. Cuando quieras pedir algo, toca «Hablar».";
+    speaker.speak(result.respuesta || "Parece que no querías hacer un pedido. No se ha enviado nada.");
+    return;
+  }
+
+  orderBox.value = combine(recognizer.committed, result?.textoCorregido?.trim() || heard);
+  updateActionButtons();
+  if (result?.tipo === "dudoso") {
+    $("status").textContent = "No estoy seguro de haberte entendido. Revisa el texto: si está bien, toca «Enviar pedido»; si no, «Borrar».";
+    speaker.speak(result.respuesta || "No estoy seguro de haberte entendido. Revisa tu pedido.");
+    return;
+  }
   $("status").textContent = "¡Entendido! Revisa tu pedido y toca «Enviar pedido».";
   // Se lee en voz alta lo que se ha entendido, para que la persona sepa que es correcto sin tener que leerlo.
-  speaker.speak(`He entendido: ${orderBox.value}. Si está bien, toca Enviar pedido.`);
+  // Si ya había texto antes, se lee el pedido completo.
+  speaker.speak(result?.respuesta && !recognizer.committed
+    ? result.respuesta
+    : `He entendido: ${orderBox.value}. Si está bien, toca Enviar pedido.`);
+}
+
+/** Pregunta al servidor qué ha querido decir la persona. Null si no hay conexión o falla (se sigue sin IA). */
+async function interpretOrder(text) {
+  const res = await api(`${CONFIG.ordersApi}/interpretar`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ texto: text }),
+  });
+  if (!res?.ok) return null;
+  try {
+    return await res.json();
+  } catch {
+    return null;
+  }
 }
 
 $("mic").addEventListener("click", () => {

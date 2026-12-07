@@ -7,4 +7,9 @@
 		<RootNamespace>GoMad.Server</RootNamespace>
 	</PropertyGroup>
 
+	<ItemGroup>
+	  <PackageReference Include="Anthropic" Version="13.17.0" />
+	  <PackageReference Include="Google.Cloud.Firestore" Version="4.7.0" />
+	</ItemGroup>
+
 </Project>

@@ -77,148 +77,25 @@ public sealed record ContactView(Guid Id, string Name, string Phone, string Stat
     public static ContactView From(ContactRequest r) => new(r.Id, r.Name, r.Phone, r.Status, r.CreatedAt);
 }
 
-public sealed class ContactStore(string filePath, ILogger<ContactStore> logger)
+
+/// <summary>Todos los datos de contactos (formato del fichero contactos.json; también se usa al migrar a la nube).</summary>
+public sealed class ContactData
+{
+    public List<Beneficiary> Beneficiaries { get; set; } = [];
+    public List<ContactRequest> Requests { get; set; } = [];
+}
+
+/// <summary>Claves secretas: se generan al azar y solo se guarda su hash (si roban la base de datos, no sirven).</summary>
+public static class SecretTokens
 {
     /// <summary>Solicitudes pendientes como máximo por persona (frena el spam).</summary>
-    const int MaxPendingPerBeneficiary = 20;
+    public const int MaxPendingPerBeneficiary = 20;
 
-    static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web) { WriteIndented = true };
-
-    readonly SemaphoreSlim gate = new(1, 1);
-    Data? cache;
-
-    sealed class Data
-    {
-        public List<Beneficiary> Beneficiaries { get; set; } = [];
-        public List<ContactRequest> Requests { get; set; } = [];
-    }
-
-    public static string NewToken() => Convert.ToBase64String(RandomNumberGenerator.GetBytes(32))
+    public static string New() => Convert.ToBase64String(RandomNumberGenerator.GetBytes(32))
         .Replace('+', '-').Replace('/', '_').TrimEnd('=');
 
-    static string Hash(string token) => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(token ?? "")));
+    public static string Hash(string? token) => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(token ?? "")));
 
-    static bool Matches(string token, string hash) =>
+    public static bool Matches(string? token, string hash) =>
         CryptographicOperations.FixedTimeEquals(Encoding.ASCII.GetBytes(Hash(token)), Encoding.ASCII.GetBytes(hash));
-
-    /// <summary>Da de alta a una persona. Devuelve su identificador GoMad y su clave (la clave solo se ve esta vez).</summary>
-    public Task<(string Id, string Token)> CreateBeneficiaryAsync(string? name) => WithDataAsync(data =>
-    {
-        string id;
-        do
-            id = GoMadId.New();
-        while (data.Beneficiaries.Any(b => b.Id == id));
-
-        var token = NewToken();
-        data.Beneficiaries.Add(new Beneficiary(id, (name ?? "").Trim() is { Length: > 0 and <= 100 } n ? n : "", Hash(token), DateTime.UtcNow));
-        return (true, (id, token));
-    });
-
-    /// <summary>Contactos de la persona (pendientes y aceptados). Null si la clave no es correcta.</summary>
-    public Task<List<ContactView>?> GetContactsAsync(string beneficiaryId, string token) => WithDataAsync(data =>
-    {
-        var b = data.Beneficiaries.FirstOrDefault(x => x.Id == beneficiaryId);
-        if (b is null || !Matches(token, b.TokenHash))
-            return (false, (List<ContactView>?)null);
-        return (false, data.Requests
-            .Where(r => r.BeneficiaryId == beneficiaryId && r.Status != ContactStatus.Rejected)
-            .OrderBy(r => r.CreatedAt)
-            .Select(ContactView.From)
-            .ToList());
-    });
-
-    /// <summary>Acepta o rechaza (o quita, si ya estaba aceptado). "unauthorized", "notfound" u "ok".</summary>
-    public Task<string> DecideAsync(string beneficiaryId, string token, Guid requestId, bool accept) => WithDataAsync(data =>
-    {
-        var b = data.Beneficiaries.FirstOrDefault(x => x.Id == beneficiaryId);
-        if (b is null || !Matches(token, b.TokenHash))
-            return (false, "unauthorized");
-        var index = data.Requests.FindIndex(r => r.Id == requestId && r.BeneficiaryId == beneficiaryId);
-        if (index < 0)
-            return (false, "notfound");
-        data.Requests[index] = data.Requests[index] with { Status = accept ? ContactStatus.Accepted : ContactStatus.Rejected };
-        return (true, "ok");
-    });
-
-    /// <summary>Un familiar pide ser contacto. "notfound", "toomany" u "ok" (con su id y su clave).</summary>
-    public Task<(string Result, Guid Id, string Token)> CreateRequestAsync(NewContactRequest req) => WithDataAsync(data =>
-    {
-        if (!data.Beneficiaries.Any(b => b.Id == req.BeneficiaryId))
-            return (false, ("notfound", Guid.Empty, ""));
-        if (data.Requests.Count(r => r.BeneficiaryId == req.BeneficiaryId && r.Status == ContactStatus.Pending) >= MaxPendingPerBeneficiary)
-            return (false, ("toomany", Guid.Empty, ""));
-
-        var token = NewToken();
-        var request = new ContactRequest(Guid.NewGuid(), req.BeneficiaryId, req.Name.Trim(), req.Phone.Trim(), Hash(token), DateTime.UtcNow);
-        data.Requests.Add(request);
-        return (true, ("ok", request.Id, token));
-    });
-
-    /// <summary>Estado de una solicitud para quien la hizo (y el nombre de la persona si ya la ha aceptado).</summary>
-    public Task<object?> GetRequestStatusAsync(Guid requestId, string token) => WithDataAsync(data =>
-    {
-        var r = data.Requests.FirstOrDefault(x => x.Id == requestId);
-        if (r is null || !Matches(token, r.TokenHash))
-            return (false, (object?)null);
-        var name = r.Status == ContactStatus.Accepted
-            ? data.Beneficiaries.FirstOrDefault(b => b.Id == r.BeneficiaryId)?.Name
-            : null;
-        return (false, (object?)new { r.Status, BeneficiaryName = name });
-    });
-
-    /// <summary>Contactos aceptados de varias personas a la vez (para la lista de los voluntarios).</summary>
-    public Task<Dictionary<string, List<ContactView>>> GetAcceptedAsync(IEnumerable<string> beneficiaryIds)
-    {
-        var ids = beneficiaryIds.ToHashSet();
-        return WithDataAsync(data => (false, data.Requests
-            .Where(r => r.Status == ContactStatus.Accepted && ids.Contains(r.BeneficiaryId))
-            .GroupBy(r => r.BeneficiaryId)
-            .ToDictionary(g => g.Key, g => g.Select(ContactView.From).ToList())));
-    }
-
-    async Task<T> WithDataAsync<T>(Func<Data, (bool Changed, T Result)> action)
-    {
-        await gate.WaitAsync();
-        try
-        {
-            var data = await LoadAsync();
-            var (changed, result) = action(data);
-            if (changed)
-                await SaveAsync(data);
-            return result;
-        }
-        finally
-        {
-            gate.Release();
-        }
-    }
-
-    async Task<Data> LoadAsync()
-    {
-        if (cache is not null)
-            return cache;
-        if (!File.Exists(filePath))
-            return cache = new Data();
-        try
-        {
-            await using var stream = File.OpenRead(filePath);
-            return cache = await JsonSerializer.DeserializeAsync<Data>(stream, Json) ?? new Data();
-        }
-        catch (JsonException ex)
-        {
-            var broken = filePath + $".danado-{DateTime.UtcNow:yyyyMMddHHmmss}";
-            File.Move(filePath, broken);
-            logger.LogError(ex, "Fichero de contactos dañado; movido a {Broken}", broken);
-            return cache = new Data();
-        }
-    }
-
-    async Task SaveAsync(Data data)
-    {
-        Directory.CreateDirectory(Path.GetDirectoryName(filePath)!);
-        var temp = filePath + ".tmp";
-        await using (var stream = File.Create(temp))
-            await JsonSerializer.SerializeAsync(stream, data, Json);
-        File.Move(temp, filePath, overwrite: true);
-    }
 }

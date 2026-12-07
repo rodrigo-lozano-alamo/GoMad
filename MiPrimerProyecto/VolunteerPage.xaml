@@ -15,10 +15,10 @@
                            Style="{StaticResource Subtitle}" />
                     <Label x:Name="SourceLabel" Style="{StaticResource Caption}" HorizontalTextAlignment="Center" />
                     <Button x:Name="ExitButton"
-                            Text="Salir de voluntarios"
+                            Text="Cerrar sesión"
                             Style="{StaticResource SecondaryButton}"
                             Clicked="OnExitClicked"
-                            SemanticProperties.Hint="Olvida el código de voluntario en este teléfono y vuelve a la pantalla de inicio" />
+                            SemanticProperties.Hint="Cierra tu sesión de voluntario en este teléfono y vuelve a la pantalla de inicio" />
                 </VerticalStackLayout>
             </CollectionView.Header>
             <CollectionView.ItemsLayout>

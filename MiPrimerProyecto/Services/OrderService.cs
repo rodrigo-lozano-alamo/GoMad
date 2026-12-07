@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Net;
+using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Text.Json;
 using System.Text.Json.Serialization;
@@ -64,7 +65,7 @@ public enum ServerStatus
     Ok,
     /// <summary>No hay servidor: se trabaja solo con los pedidos de este dispositivo.</summary>
     NotConfigured,
-    /// <summary>El código de voluntario no es correcto.</summary>
+    /// <summary>La sesión de voluntario no es válida o ha caducado.</summary>
     Unauthorized,
     /// <summary>No se ha podido conectar (sin internet, servidor caído...).</summary>
     Unreachable,
@@ -82,7 +83,7 @@ public static class OrderService
 {
     /// <summary>Máximo de pedidos que se guardan en el teléfono (los más antiguos se descartan).</summary>
     const int MaxStoredOrders = 200;
-    const string VolunteerKeyHeader = "X-Volunteer-Key";
+
 
     static readonly HttpClient Http = CreateHttpClient();
 
@@ -185,13 +186,38 @@ public static class OrderService
         }
     }
 
+    /// <summary>
+    /// Pregunta al servidor qué ha querido decir la persona: si es un pedido, qué productos pide y qué decirle
+    /// (POST /pedidos/interpretar, ver GoMad.Server/Ia). Devuelve null si no hay servidor o no responde: en ese caso
+    /// la app sigue como siempre (añade lo oído y la persona lo revisa). Nunca lanza excepciones.
+    /// </summary>
+    public static async Task<OrderInterpretation?> InterpretAsync(string text)
+    {
+        if (!HasServer)
+            return null;
+        try
+        {
+            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+            using var response = await Http.PostAsJsonAsync($"{ServerUrl}/interpretar", new InterpretRequest(text),
+                OrderJsonContext.Default.InterpretRequest, timeout.Token);
+            if (!response.IsSuccessStatusCode)
+                return null;
+            return await response.Content.ReadFromJsonAsync(OrderJsonContext.Default.OrderInterpretation, timeout.Token);
+        }
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or JsonException or NotSupportedException)
+        {
+            Debug.WriteLine($"[OrderService] No se pudo interpretar el pedido: {ex.Message}");
+            return null;
+        }
+    }
+
     // ───────────── Voluntarios ─────────────
 
     /// <summary>
-    /// Pedidos pendientes de entregar. Con servidor se leen de allí (necesita el código de voluntario);
+    /// Pedidos pendientes de entregar de su municipio. Con servidor se leen de allí (necesita la sesión de voluntario);
     /// sin servidor, los de este dispositivo (útil solo para probar).
     /// </summary>
-    public static async Task<OrdersResult> GetPendingDeliveriesAsync(string? volunteerKey)
+    public static async Task<OrdersResult> GetPendingDeliveriesAsync(string? sessionToken)
     {
         if (!HasServer)
         {
@@ -202,7 +228,7 @@ public static class OrderService
         try
         {
             using var request = new HttpRequestMessage(HttpMethod.Get, ServerUrl);
-            request.Headers.Add(VolunteerKeyHeader, volunteerKey ?? string.Empty);
+            request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", sessionToken ?? string.Empty);
             using var response = await Http.SendAsync(request);
 
             if (response.StatusCode is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden)
@@ -224,7 +250,7 @@ public static class OrderService
     }
 
     /// <summary>Marca un pedido como entregado (en el servidor si lo hay y, si existe, también en local).</summary>
-    public static async Task<ServerStatus> MarkDeliveredAsync(Order order, string? volunteerKey)
+    public static async Task<ServerStatus> MarkDeliveredAsync(Order order, string? sessionToken)
     {
         var status = ServerStatus.NotConfigured;
         if (HasServer)
@@ -235,7 +261,7 @@ public static class OrderService
                 {
                     Content = JsonContent.Create(new DeliveryUpdate(true), OrderJsonContext.Default.DeliveryUpdate),
                 };
-                request.Headers.Add(VolunteerKeyHeader, volunteerKey ?? string.Empty);
+                request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", sessionToken ?? string.Empty);
                 using var response = await Http.SendAsync(request);
 
                 status = response.StatusCode switch
@@ -265,6 +291,52 @@ public static class OrderService
             return true;
         });
         return status;
+    }
+
+    /// <summary>Raíz de la API: OrdersApiUrl sin el "/pedidos" final ("https://api.gomad.es/pedidos" → "https://api.gomad.es").</summary>
+    static string ApiBaseUrl => ServerUrl.EndsWith("/pedidos", StringComparison.OrdinalIgnoreCase) ? ServerUrl[..^"/pedidos".Length] : ServerUrl;
+
+    /// <summary>Inicia sesión de voluntario (POST /voluntarios/sesion). Nunca lanza excepciones.</summary>
+    public static async Task<(VolunteerLoginStatus Status, VolunteerSession? Session)> LoginVolunteerAsync(string user, string password, string municipality)
+    {
+        try
+        {
+            using var response = await Http.PostAsJsonAsync($"{ApiBaseUrl}/voluntarios/sesion",
+                new VolunteerLogin(user.Trim(), password, municipality.Trim()), OrderJsonContext.Default.VolunteerLogin);
+
+            if (response.StatusCode == HttpStatusCode.Unauthorized)
+            {
+                var error = await response.Content.ReadFromJsonAsync(OrderJsonContext.Default.LoginError);
+                return (error?.Error == "municipio" ? VolunteerLoginStatus.WrongMunicipality : VolunteerLoginStatus.WrongCredentials, null);
+            }
+            if (response.StatusCode == HttpStatusCode.TooManyRequests)
+                return (VolunteerLoginStatus.TooManyAttempts, null);
+            if (!response.IsSuccessStatusCode)
+                return (VolunteerLoginStatus.Unreachable, null);
+
+            var session = await response.Content.ReadFromJsonAsync(OrderJsonContext.Default.VolunteerSession);
+            return session is { Token.Length: > 0 } ? (VolunteerLoginStatus.Ok, session) : (VolunteerLoginStatus.Unreachable, null);
+        }
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or JsonException or NotSupportedException)
+        {
+            Debug.WriteLine($"[OrderService] No se pudo iniciar sesión: {ex.Message}");
+            return (VolunteerLoginStatus.Unreachable, null);
+        }
+    }
+
+    /// <summary>Cierra la sesión en el servidor (si falla da igual: el teléfono la olvida igualmente).</summary>
+    public static async Task LogoutVolunteerAsync(string token)
+    {
+        try
+        {
+            using var request = new HttpRequestMessage(HttpMethod.Delete, $"{ApiBaseUrl}/voluntarios/sesion");
+            request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
+            using var response = await Http.SendAsync(request);
+        }
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException)
+        {
+            Debug.WriteLine($"[OrderService] No se pudo cerrar la sesión: {ex.Message}");
+        }
     }
 
     // ───────────── Internos ─────────────
@@ -344,6 +416,25 @@ public static class OrderService
 
 public sealed record DeliveryUpdate(bool Delivered);
 
+public enum VolunteerLoginStatus { Ok, WrongCredentials, WrongMunicipality, TooManyAttempts, Unreachable }
+
+public sealed record VolunteerLogin(string Usuario, string Contrasena, string Municipio);
+public sealed record LoginError(string? Error);
+
+/// <summary>Sesión de voluntario que devuelve el servidor (dura 12 horas).</summary>
+public sealed record VolunteerSession(string Token, string Usuario, string Municipio, string NombreMunicipio);
+
+public sealed record InterpretRequest(string Texto);
+public sealed record OrderItem(string Producto, string? Cantidad);
+
+/// <summary>Respuesta de POST /pedidos/interpretar (mismo formato que GoMad.Server.Ia.OrderInterpretation).</summary>
+public sealed record OrderInterpretation(string Tipo, List<OrderItem>? Productos, string? TextoCorregido, string? Respuesta, string? Motor)
+{
+    public bool IsOrder => Tipo == "pedido";
+    public bool IsNotAnOrder => Tipo == "no_es_pedido";
+    public bool IsUnclear => Tipo == "dudoso";
+}
+
 /// <summary>
 /// Serialización JSON generada en compilación: funciona aunque Release recorte código
 /// (Android/iOS) y es más rápida. Usa camelCase (formato web) y lee también los ficheros
@@ -353,4 +444,9 @@ public sealed record DeliveryUpdate(bool Delivered);
 [JsonSerializable(typeof(Order))]
 [JsonSerializable(typeof(List<Order>))]
 [JsonSerializable(typeof(DeliveryUpdate))]
+[JsonSerializable(typeof(VolunteerLogin))]
+[JsonSerializable(typeof(LoginError))]
+[JsonSerializable(typeof(VolunteerSession))]
+[JsonSerializable(typeof(InterpretRequest))]
+[JsonSerializable(typeof(OrderInterpretation))]
 internal partial class OrderJsonContext : JsonSerializerContext;

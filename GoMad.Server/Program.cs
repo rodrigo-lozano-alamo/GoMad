@@ -1,10 +1,11 @@
-using System.Security.Cryptography;
-using System.Text;
 using System.Threading.RateLimiting;
+using Anthropic;
 using GoMad.Server;
+using GoMad.Server.Ia;
 using Microsoft.AspNetCore.HttpOverrides;
 
 // Servidor de pedidos de GoMad.
+//   POST  /pedidos/interpretar  {"texto"} → ¿es un pedido?, lista de productos y frase para leer en voz alta (Ia/).
 //   POST  /pedidos              La app de la persona envía un pedido (abierto, con límite de peticiones).
 //   GET   /pedidos              Pedidos pendientes DE SU MUNICIPIO (?todos=true incluye entregados). [voluntarios]
 //   PATCH /pedidos/{id}         {"delivered": true|false}                                           [voluntarios]
@@ -21,14 +22,56 @@ if (args is ["hash-contrasena", var plainPassword])
 }
 
 var builder = WebApplication.CreateBuilder(args);
+
+// En la nube (Cloud Run, Azure, Render…) el puerto lo decide la plataforma con la variable PORT.
+if (Environment.GetEnvironmentVariable("PORT") is { Length: > 0 } port)
+    builder.WebHost.UseUrls($"http://0.0.0.0:{port}");
+
+// ───────────── Almacenamiento: ficheros JSON (por defecto) o Firestore (ver docs/NUBE.md) ─────────────
+
+var dataDirectory = builder.Configuration["DataDirectory"] ?? Path.Combine(builder.Environment.ContentRootPath, "datos");
+var storageProvider = builder.Configuration["Almacenamiento:Proveedor"] ?? "Json";
+var firestoreOptions = builder.Configuration.GetSection("Almacenamiento:Firestore").Get<FirestoreOptions>() ?? new();
+
+if (storageProvider.Equals("Firestore", StringComparison.OrdinalIgnoreCase))
+{
+    builder.Services.AddSingleton(_ => firestoreOptions.CreateDb());
+    builder.Services.AddSingleton<IOrderStore, FirestoreOrderStore>();
+    builder.Services.AddSingleton<IContactStore, FirestoreContactStore>();
+    builder.Services.AddSingleton<ISessionStore, FirestoreSessionStore>();
+}
+else
+{
+    builder.Services.AddSingleton<IOrderStore>(sp => new JsonOrderStore(
+        Path.Combine(dataDirectory, "pedidos.json"), sp.GetRequiredService<ILogger<JsonOrderStore>>()));
+    builder.Services.AddSingleton<IContactStore>(sp => new JsonContactStore(
+        Path.Combine(dataDirectory, "contactos.json"), sp.GetRequiredService<ILogger<JsonContactStore>>()));
+    builder.Services.AddSingleton<ISessionStore, InMemorySessionStore>();
+}
 builder.Services.AddSingleton<VolunteerDirectory>();
 
-var dataFile = Path.Combine(
-    builder.Configuration["DataDirectory"] ?? Path.Combine(builder.Environment.ContentRootPath, "datos"),
-    "pedidos.json");
-builder.Services.AddSingleton(sp => new OrderStore(dataFile, sp.GetRequiredService<ILogger<OrderStore>>()));
-builder.Services.AddSingleton(sp => new ContactStore(
-    Path.Combine(Path.GetDirectoryName(dataFile)!, "contactos.json"), sp.GetRequiredService<ILogger<ContactStore>>()));
+// Copiar los datos de los ficheros JSON a Firestore (una sola vez, al pasar a la nube):
+//   dotnet run --project GoMad.Server -- migrar-a-firestore
+if (args is ["migrar-a-firestore", ..])
+{
+    await StorageMigration.JsonToFirestoreAsync(dataDirectory, firestoreOptions);
+    return;
+}
+
+// ───────────── IA: interpretación de pedidos (ver Ia/ y docs/IA.md) ─────────────
+
+var aiOptions = builder.Configuration.GetSection("IA").Get<AiOptions>() ?? new();
+aiOptions.ClaveApi ??= Environment.GetEnvironmentVariable("ANTHROPIC_API_KEY");
+builder.Services.AddSingleton(aiOptions);
+if (aiOptions.Proveedor.Equals("Claude", StringComparison.OrdinalIgnoreCase) && !string.IsNullOrWhiteSpace(aiOptions.ClaveApi))
+{
+    builder.Services.AddSingleton(_ => new AnthropicClient { ApiKey = aiOptions.ClaveApi });
+    builder.Services.AddSingleton<IOrderInterpreter, ClaudeOrderInterpreter>();
+}
+else
+{
+    builder.Services.AddSingleton<IOrderInterpreter, RuleBasedOrderInterpreter>();
+}
 
 builder.Services.AddRateLimiter(options =>
 {
@@ -44,19 +87,35 @@ builder.Services.AddRateLimiter(options =>
     options.AddPolicy("login", ctx => RateLimitPartition.GetFixedWindowLimiter(
         ctx.Connection.RemoteIpAddress?.ToString() ?? "desconocida",
         _ => new FixedWindowRateLimiterOptions { PermitLimit = 5, Window = TimeSpan.FromMinutes(1) }));
+    // Interpretar con IA cuesta dinero: unas pocas por minuto bastan para una persona que dicta su pedido.
+    options.AddPolicy("ia", ctx => RateLimitPartition.GetFixedWindowLimiter(
+        ctx.Connection.RemoteIpAddress?.ToString() ?? "desconocida",
+        _ => new FixedWindowRateLimiterOptions { PermitLimit = 20, Window = TimeSpan.FromMinutes(1) }));
 });
 
 // Detrás de un túnel (OpenTunnel, VS Code Dev Tunnels, ngrok…) todas las peticiones llegan desde
 // localhost. Se toma la IP real del cliente de X-Forwarded-For para que el límite de peticiones siga
-// siendo por persona y no compartido por todos. Solo se confía en esa cabecera si viene de loopback.
+// siendo por persona y no compartido por todos. Solo se confía en esa cabecera si viene de loopback,
+// salvo que "Proxy:ConfiarEnProxyDeLaNube" sea true: en Cloud Run (y similares) el proxy de la plataforma
+// no es loopback, pero es lo único que puede llegar al servidor, así que se toma la IP que él añade.
 builder.Services.Configure<ForwardedHeadersOptions>(options =>
-    options.ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto);
+{
+    options.ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto;
+    if (builder.Configuration.GetValue<bool>("Proxy:ConfiarEnProxyDeLaNube"))
+    {
+        options.KnownIPNetworks.Clear();
+        options.KnownProxies.Clear();
+        options.ForwardLimit = 1;
+    }
+});
 
 var app = builder.Build();
 app.UseForwardedHeaders();
 
 if (app.Services.GetRequiredService<VolunteerDirectory>().AccountCount == 0)
     app.Logger.LogWarning("No hay voluntarios configurados (sección 'Voluntarios' de appsettings): nadie podrá ver los pedidos.");
+app.Logger.LogInformation("Almacenamiento: {Storage}. Interpretación de pedidos: {Ai}.", storageProvider,
+    app.Services.GetRequiredService<IOrderInterpreter>() is ClaudeOrderInterpreter ? $"Claude ({aiOptions.Modelo})" : "reglas");
 
 // Cabeceras de seguridad para la web (wwwroot). La página solo carga sus propios ficheros
 // y solo puede pedir el micrófono a sí misma.
@@ -81,7 +140,18 @@ app.MapGet("/estado", () => Results.Text("GoMad: servidor de pedidos funcionando
 
 var orders = app.MapGroup("/pedidos");
 
-orders.MapPost("", async (Order order, OrderStore store) =>
+// La app manda lo que ha entendido el reconocimiento de voz y recibe si es un pedido, la lista y qué decirle.
+// No se guarda nada: el pedido solo se crea cuando la persona lo confirma (POST /pedidos).
+orders.MapPost("interpretar", async (InterpretRequest body, IOrderInterpreter interpreter, CancellationToken ct) =>
+{
+    var text = body.Texto?.Trim() ?? "";
+    if (text.Length > 2000)
+        return Results.ValidationProblem(new Dictionary<string, string[]> { ["texto"] = ["El texto es demasiado largo."] });
+    return Results.Ok(await interpreter.InterpretAsync(text, ct));
+})
+.RequireRateLimiting("ia");
+
+orders.MapPost("", async (Order order, IOrderStore store) =>
 {
     if (order.Validate() is { } error)
         return Results.ValidationProblem(new Dictionary<string, string[]> { ["pedido"] = [error] });
@@ -98,18 +168,18 @@ orders.MapPost("", async (Order order, OrderStore store) =>
 static string? BearerToken(HttpRequest req) =>
     req.Headers.Authorization.ToString() is var h && h.StartsWith("Bearer ", StringComparison.Ordinal) ? h[7..].Trim() : null;
 
-app.MapPost("/voluntarios/sesion", (VolunteerLogin login, VolunteerDirectory directory) =>
+app.MapPost("/voluntarios/sesion", async (VolunteerLogin login, VolunteerDirectory directory) =>
 {
-    var (token, session, error) = directory.Login(login);
+    var (token, session, error) = await directory.LoginAsync(login);
     if (session is null)
         return Results.Json(new { error }, statusCode: StatusCodes.Status401Unauthorized);
     return Results.Ok(new { token, usuario = session.Usuario, municipio = session.MunicipalityCode, nombreMunicipio = session.MunicipalityName });
 })
 .RequireRateLimiting("login");
 
-app.MapDelete("/voluntarios/sesion", (HttpRequest req, VolunteerDirectory directory) =>
+app.MapDelete("/voluntarios/sesion", async (HttpRequest req, VolunteerDirectory directory) =>
 {
-    directory.Logout(BearerToken(req));
+    await directory.LogoutAsync(BearerToken(req));
     return Results.NoContent();
 });
 
@@ -123,7 +193,7 @@ var volunteers = orders.MapGroup("")
     .RequireRateLimiting("voluntarios")
     .AddEndpointFilter(async (ctx, next) =>
     {
-        var session = ctx.HttpContext.RequestServices.GetRequiredService<VolunteerDirectory>().Find(BearerToken(ctx.HttpContext.Request));
+        var session = await ctx.HttpContext.RequestServices.GetRequiredService<VolunteerDirectory>().FindAsync(BearerToken(ctx.HttpContext.Request));
         if (session is null)
             return Results.Unauthorized();
         ctx.HttpContext.Items[nameof(VolunteerSession)] = session;
@@ -133,7 +203,7 @@ var volunteers = orders.MapGroup("")
 static VolunteerSession SessionOf(HttpContext ctx) => (VolunteerSession)ctx.Items[nameof(VolunteerSession)]!;
 
 // Solo los pedidos de su municipio. Cada uno va con los contactos de emergencia aceptados de esa persona.
-volunteers.MapGet("", async (HttpContext ctx, OrderStore store, ContactStore contacts, bool? todos) =>
+volunteers.MapGet("", async (HttpContext ctx, IOrderStore store, IContactStore contacts, bool? todos) =>
 {
     var session = SessionOf(ctx);
     var list = (await store.GetAllAsync(includeDelivered: todos == true)).Where(o => session.Covers(o.PostalCode)).ToList();
@@ -147,10 +217,10 @@ volunteers.MapGet("", async (HttpContext ctx, OrderStore store, ContactStore con
     }));
 });
 
-volunteers.MapPatch("{id:guid}", async (HttpContext ctx, Guid id, DeliveryUpdate update, OrderStore store) =>
+volunteers.MapPatch("{id:guid}", async (HttpContext ctx, Guid id, DeliveryUpdate update, IOrderStore store) =>
 {
     // Un voluntario no puede tocar pedidos de otro municipio.
-    var order = (await store.GetAllAsync(includeDelivered: true)).FirstOrDefault(o => o.Id == id);
+    var order = await store.GetAsync(id);
     if (order is null || !SessionOf(ctx).Covers(order.PostalCode))
         return Results.NotFound();
     return await store.SetDeliveredAsync(id, update.Delivered) is { } updated ? Results.Ok(updated) : Results.NotFound();
@@ -165,21 +235,21 @@ volunteers.MapPatch("{id:guid}", async (HttpContext ctx, Guid id, DeliveryUpdate
 
 var contactsApi = app.MapGroup("/contactos");
 
-contactsApi.MapPost("beneficiarios", async (NewBeneficiary body, ContactStore store) =>
+contactsApi.MapPost("beneficiarios", async (NewBeneficiary body, IContactStore store) =>
 {
     var (id, token) = await store.CreateBeneficiaryAsync(body.Name);
     return Results.Ok(new { id, token });
 })
 .RequireRateLimiting("pedidos");
 
-contactsApi.MapGet("beneficiarios/{id}", async (string id, HttpRequest req, ContactStore store) =>
+contactsApi.MapGet("beneficiarios/{id}", async (string id, HttpRequest req, IContactStore store) =>
     await store.GetContactsAsync(id, req.Headers["X-Beneficiary-Token"].ToString()) is { } list
         ? Results.Ok(list)
         : Results.Unauthorized())
 .RequireRateLimiting("voluntarios");
 
 contactsApi.MapPatch("beneficiarios/{id}/solicitudes/{requestId:guid}",
-    async (string id, Guid requestId, ContactDecision decision, HttpRequest req, ContactStore store) =>
+    async (string id, Guid requestId, ContactDecision decision, HttpRequest req, IContactStore store) =>
         await store.DecideAsync(id, req.Headers["X-Beneficiary-Token"].ToString(), requestId, decision.Accept) switch
         {
             "unauthorized" => Results.Unauthorized(),
@@ -188,7 +258,7 @@ contactsApi.MapPatch("beneficiarios/{id}/solicitudes/{requestId:guid}",
         })
 .RequireRateLimiting("voluntarios");
 
-contactsApi.MapPost("solicitudes", async (NewContactRequest body, ContactStore store) =>
+contactsApi.MapPost("solicitudes", async (NewContactRequest body, IContactStore store) =>
 {
     body = body with { BeneficiaryId = GoMadId.Normalize(body.BeneficiaryId) }; // "7kq4 x9pa" → "7KQ4X9PA"
     if (body.Validate() is { } error)
@@ -203,7 +273,7 @@ contactsApi.MapPost("solicitudes", async (NewContactRequest body, ContactStore s
 })
 .RequireRateLimiting("pedidos");
 
-contactsApi.MapGet("solicitudes/{requestId:guid}", async (Guid requestId, HttpRequest req, ContactStore store) =>
+contactsApi.MapGet("solicitudes/{requestId:guid}", async (Guid requestId, HttpRequest req, IContactStore store) =>
     await store.GetRequestStatusAsync(requestId, req.Headers["X-Contact-Token"].ToString()) is { } status
         ? Results.Ok(status)
         : Results.NotFound())

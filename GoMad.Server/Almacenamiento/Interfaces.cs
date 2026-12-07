@@ -1,0 +1,67 @@
+namespace GoMad.Server;
+
+// Almacenamiento
+// ──────────────
+// El resto del servidor solo conoce estas interfaces. Hay dos implementaciones de cada una:
+//   · Json*      → ficheros en GoMad.Server/datos (por defecto; ideal para desarrollo o un solo servidor).
+//   · Firestore* → Google Cloud Firestore (la base de datos de Firebase), para la nube.
+// Se elige en appsettings.json → "Almacenamiento": { "Proveedor": "Json" | "Firestore" }. Ver docs/NUBE.md.
+
+public interface IOrderStore
+{
+    /// <summary>Añade el pedido. Devuelve false si ya existía (la app reintenta envíos: no se duplica).</summary>
+    Task<bool> AddAsync(Order order);
+
+    /// <summary>Pedidos del más reciente al más antiguo.</summary>
+    Task<IReadOnlyList<Order>> GetAllAsync(bool includeDelivered);
+
+    /// <summary>Un pedido, o null si no existe.</summary>
+    Task<Order?> GetAsync(Guid id);
+
+    /// <summary>Cambia el estado de entrega. Devuelve el pedido actualizado o null si no existe.</summary>
+    Task<Order?> SetDeliveredAsync(Guid id, bool delivered);
+}
+
+public interface IContactStore
+{
+    /// <summary>Da de alta a una persona. Devuelve su identificador GoMad y su clave (la clave solo se ve esta vez).</summary>
+    Task<(string Id, string Token)> CreateBeneficiaryAsync(string? name);
+
+    /// <summary>Contactos de la persona (pendientes y aceptados). Null si la clave no es correcta.</summary>
+    Task<List<ContactView>?> GetContactsAsync(string beneficiaryId, string token);
+
+    /// <summary>Acepta o rechaza (o quita, si ya estaba aceptado). "unauthorized", "notfound" u "ok".</summary>
+    Task<string> DecideAsync(string beneficiaryId, string token, Guid requestId, bool accept);
+
+    /// <summary>Un familiar pide ser contacto. "notfound", "toomany" u "ok" (con su id y su clave).</summary>
+    Task<(string Result, Guid Id, string Token)> CreateRequestAsync(NewContactRequest req);
+
+    /// <summary>Estado de una solicitud para quien la hizo (y el nombre de la persona si ya la ha aceptado).</summary>
+    Task<object?> GetRequestStatusAsync(Guid requestId, string token);
+
+    /// <summary>Contactos aceptados de varias personas a la vez (para la lista de los voluntarios).</summary>
+    Task<Dictionary<string, List<ContactView>>> GetAcceptedAsync(IEnumerable<string> beneficiaryIds);
+}
+
+/// <summary>
+/// Sesiones abiertas de voluntarios. En memoria basta con un solo servidor; en la nube (varias instancias que se
+/// apagan y encienden solas) tienen que guardarse fuera, o los voluntarios tendrían que volver a entrar cada dos por tres.
+/// </summary>
+public interface ISessionStore
+{
+    /// <param name="key">Hash del token (el token en claro nunca se guarda).</param>
+    Task SaveAsync(string key, VolunteerSession session);
+    Task<VolunteerSession?> FindAsync(string key);
+    Task RemoveAsync(string key);
+}
+
+/// <summary>Fechas siempre en UTC (Firestore las rechaza si no lo están y así no hay líos con el horario de verano).</summary>
+public static class UtcDates
+{
+    public static DateTime AsUtc(DateTime value) => value.Kind switch
+    {
+        DateTimeKind.Utc => value,
+        DateTimeKind.Unspecified => DateTime.SpecifyKind(value, DateTimeKind.Utc),
+        _ => value.ToUniversalTime(),
+    };
+}

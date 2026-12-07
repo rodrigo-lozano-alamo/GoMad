@@ -23,3 +23,16 @@ GoMad.Server/datos/
 # Sistema
 .DS_Store
 Thumbs.db
+
+# Secretos y credenciales (claves de API, cuentas de servicio de Google, certificados)
+*.pfx
+*.p12
+*.key
+*.mobileprovision
+service-account*.json
+*-credentials.json
+.env
+.env.*
+
+# Registros
+*.log

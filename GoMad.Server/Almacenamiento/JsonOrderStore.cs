@@ -3,10 +3,10 @@ using System.Text.Json;
 namespace GoMad.Server;
 
 /// <summary>
-/// Guarda los pedidos en un fichero JSON. Suficiente para un barrio o una asociación;
-/// si el volumen crece, sustituir por una base de datos (SQLite, PostgreSQL...) con la misma interfaz.
+/// Guarda los pedidos en un fichero JSON. Suficiente para un barrio o una asociación y para desarrollar;
+/// en la nube se usa <see cref="FirestoreOrderStore"/> (misma interfaz).
 /// </summary>
-public sealed class OrderStore(string filePath, ILogger<OrderStore> logger)
+public sealed class JsonOrderStore(string filePath, ILogger<JsonOrderStore> logger) : IOrderStore
 {
     static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web) { WriteIndented = true };
 
@@ -51,6 +51,19 @@ public sealed class OrderStore(string filePath, ILogger<OrderStore> logger)
         }
     }
 
+    public async Task<Order?> GetAsync(Guid id)
+    {
+        await gate.WaitAsync();
+        try
+        {
+            return (await LoadAsync()).FirstOrDefault(o => o.Id == id);
+        }
+        finally
+        {
+            gate.Release();
+        }
+    }
+
     /// <summary>Cambia el estado de entrega. Devuelve el pedido actualizado o null si no existe.</summary>
     public async Task<Order?> SetDeliveredAsync(Guid id, bool delivered)
     {
@@ -71,6 +84,15 @@ public sealed class OrderStore(string filePath, ILogger<OrderStore> logger)
         {
             gate.Release();
         }
+    }
+
+    /// <summary>Lee un fichero de pedidos sin modificarlo (para migrar los datos a la nube).</summary>
+    public static async Task<List<Order>> ReadFileAsync(string path)
+    {
+        if (!File.Exists(path))
+            return [];
+        await using var stream = File.OpenRead(path);
+        return await JsonSerializer.DeserializeAsync<List<Order>>(stream, Json) ?? [];
     }
 
     async Task<List<Order>> LoadAsync()
