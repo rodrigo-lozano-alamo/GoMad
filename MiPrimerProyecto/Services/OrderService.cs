@@ -105,7 +105,9 @@ public enum SendResult
 }
 
 /// <param name="Message">Con <see cref="SendResult.Sent"/>, cuándo llegará; con <see cref="SendResult.Rejected"/>, por qué.</param>
-public sealed record SendOutcome(SendResult Result, string? Message = null);
+/// <param name="Message">Cuándo llegará (o, si se ha rechazado, por qué).</param>
+/// <param name="Notice">Lo que se ha quitado del pedido porque GoMad no puede llevarlo («He quitado el tabaco…»).</param>
+public sealed record SendOutcome(SendResult Result, string? Message = null, string? Notice = null);
 
 /// <param name="Sent">Pedidos que estaban guardados sin internet y ya se han enviado.</param>
 /// <param name="Rejection">Si el servidor ha rechazado alguno, por qué.</param>
@@ -158,7 +160,6 @@ public static class OrderService
         SentToServer: false)
     {
         Floor = string.IsNullOrWhiteSpace(profile.Floor) ? null : profile.Floor,
-        Directions = string.IsNullOrWhiteSpace(profile.Directions) ? null : profile.Directions,
         BeneficiaryId = beneficiaryId,
     };
 
@@ -169,13 +170,15 @@ public static class OrderService
         if (!HasServer)
             return new(await TryAddLocalAsync(order) ? SendResult.SavedOnDevice : SendResult.Failed);
 
-        var (post, message) = await TryPostAsync(order);
+        var (post, message, created) = await TryPostAsync(order);
         switch (post)
         {
             case PostResult.Ok:
                 // El pedido ya está en el servidor: si la copia local falla no es un error para la persona.
-                await TryAddLocalAsync(order with { SentToServer = true, Status = OrderStatus.Pending });
-                return new(SendResult.Sent, message);
+                // Se guarda tal y como lo verá el voluntario (sin lo que se haya quitado, como el tabaco).
+                var text = string.IsNullOrWhiteSpace(created?.Texto) ? order.Text : created.Texto;
+                await TryAddLocalAsync(order with { Text = text, SentToServer = true, Status = OrderStatus.Pending });
+                return new(SendResult.Sent, message, created?.Aviso);
             case PostResult.Rejected:
                 return new(SendResult.Rejected, message);
             default:
@@ -195,15 +198,15 @@ public static class OrderService
         try
         {
             var pending = (await GetLocalAsync()).Where(o => o.Pending).ToList();
-            var sent = new HashSet<Guid>();
+            var sent = new Dictionary<Guid, string?>(); // Id → texto final (sin lo que el servidor haya quitado).
             var rejected = new Dictionary<Guid, string>();
             foreach (var order in pending)
             {
-                var (post, message) = await TryPostAsync(order);
+                var (post, message, created) = await TryPostAsync(order);
                 if (post == PostResult.Offline)
                     break; // Si uno falla, seguramente sigue sin haber conexión.
                 if (post == PostResult.Ok)
-                    sent.Add(order.Id);
+                    sent[order.Id] = created?.Texto;
                 else
                     rejected[order.Id] = message ?? "revisa el pedido y vuelve a hacerlo.";
             }
@@ -214,8 +217,14 @@ public static class OrderService
                 {
                     for (int i = 0; i < orders.Count; i++)
                     {
-                        if (sent.Contains(orders[i].Id))
-                            orders[i] = orders[i] with { SentToServer = true, Pending = false, Status = OrderStatus.Pending };
+                        if (sent.TryGetValue(orders[i].Id, out var finalText))
+                            orders[i] = orders[i] with
+                            {
+                                Text = string.IsNullOrWhiteSpace(finalText) ? orders[i].Text : finalText,
+                                SentToServer = true,
+                                Pending = false,
+                                Status = OrderStatus.Pending,
+                            };
                         else if (rejected.TryGetValue(orders[i].Id, out var reason))
                             orders[i] = orders[i] with { Pending = false, RejectedReason = reason };
                     }
@@ -452,30 +461,30 @@ public static class OrderService
 
     enum PostResult { Ok, Rejected, Offline }
 
-    static async Task<(PostResult Result, string? Message)> TryPostAsync(Order order)
+    static async Task<(PostResult Result, string? Message, OrderCreated? Created)> TryPostAsync(Order order)
     {
         try
         {
             var body = new NewOrderRequest(order.Id, order.CreatedAt, order.Text, order.Name, order.Phone, order.PostalCode,
-                order.Street, order.Floor, order.Directions, order.BeneficiaryId, await DeviceKey.GetAsync());
+                order.Street, order.Floor, null, order.BeneficiaryId, await DeviceKey.GetAsync());
             using var response = await Http.PostAsJsonAsync(Api.OrdersUrl, body, OrderJsonContext.Default.NewOrderRequest);
             if (response.IsSuccessStatusCode)
             {
                 var created = await Api.ReadAsync(response, OrderJsonContext.Default.OrderCreated);
-                return (PostResult.Ok, created?.MensajeEntrega);
+                return (PostResult.Ok, created?.MensajeEntrega, created);
             }
             if (response.StatusCode is HttpStatusCode.UnprocessableEntity or HttpStatusCode.BadRequest)
             {
                 return (PostResult.Rejected, await Api.ReadMessageAsync(response)
-                    ?? "Hay algún dato que no es correcto. Revisa «Mis datos» y vuelve a intentarlo.");
+                    ?? "Hay algún dato que no es correcto. Revisa «Mis datos» y vuelve a intentarlo.", null);
             }
             Debug.WriteLine($"[OrderService] El servidor respondió {(int)response.StatusCode}");
-            return (PostResult.Offline, null);
+            return (PostResult.Offline, null, null);
         }
         catch (Exception ex) when (Api.IsNetworkError(ex))
         {
             Debug.WriteLine($"[OrderService] Error de red: {ex.Message}");
-            return (PostResult.Offline, null);
+            return (PostResult.Offline, null, null);
         }
     }
 
@@ -556,7 +565,9 @@ public sealed record NewOrderRequest(
     string? Floor, string? Directions, string? BeneficiaryId, string ClientKey);
 
 /// <summary>Respuesta de POST /pedidos.</summary>
-public sealed record OrderCreated(Guid Id, string? Estado, string? MensajeEntrega);
+/// <param name="Texto">El pedido tal y como lo verá el voluntario.</param>
+/// <param name="Aviso">Lo que el servidor ha quitado porque no se puede llevar, o null.</param>
+public sealed record OrderCreated(Guid Id, string? Estado, string? MensajeEntrega, string? Texto = null, string? Aviso = null);
 
 public sealed record OrderStatusRequest(List<Guid> Ids);
 

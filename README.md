@@ -14,6 +14,9 @@ a casa la compra (incluidos productos de farmacia sin receta). Un **voluntario**
 
 ## Funciones
 
+La **app** (MAUI, para Android) y la **versión web** (`GoMad.Server/wwwroot`, para probar en el ordenador) tienen
+las mismas funciones y avanzan a la par: cualquier cambio en una se hace también en la otra.
+
 | Pantalla | Qué hace |
 |---|---|
 | **Carga** (`LoadingPage`) | Muestra el logo y decide si abrir el registro o la pantalla principal. |
@@ -23,7 +26,7 @@ a casa la compra (incluidos productos de farmacia sin receta). Un **voluntario**
 | **Contactos de emergencia** (`EmergencyContactsPage`) | La persona ve su código GoMad (para dictarlo o enviarlo) y acepta, rechaza o quita a quien quiere ser su contacto. |
 | **Soy contacto de emergencias** (`ContactRequestPage`) | Un familiar o vecino, sin registrarse, pide ser contacto con el código GoMad de la persona y ve si le ha aceptado. |
 | **Acceso de voluntarios** (`VolunteerLoginPage`) | Usuario, contraseña y código del municipio. La sesión (12 h) se guarda cifrada en el teléfono. |
-| **Voluntarios** (`VolunteerPage`) | Pedidos disponibles de su municipio (solo la lista y el CP) con «Lo llevo yo»; los suyos, con nombre, dirección, piso, indicaciones y contactos de emergencia: «Cómo llegar», «Llamar», «Entregado en mano», «Problema en la entrega» (protocolo guiado: 112, llamar a la persona, a sus contactos y al coordinador) y «Ya no puedo llevarlo». Arriba, pedidos entregados y horas de voluntariado. |
+| **Voluntarios** (`VolunteerPage`) | Pedidos disponibles de su municipio (solo la lista y el CP) con «Lo llevo yo»; los suyos, con nombre, dirección, piso y contactos de emergencia: «Cómo llegar», «Llamar», «Entregado en mano», «Problema en la entrega» (protocolo guiado: 112, llamar a la persona, a sus contactos y al coordinador) y «Ya no puedo llevarlo». Arriba, pedidos entregados y horas de voluntariado. |
 
 ### Interpretación del pedido (IA)
 
@@ -41,7 +44,8 @@ y al abrir la pantalla principal (que avisa cuando se ha enviado). El servidor n
 
 Cada voluntario entra (Menú → «Soy voluntario», en la pantalla de bienvenida) con:
 - el **usuario** y la **contraseña** que le da GoMad (p. ej. `voluntariogomad1@gmail.com`), y
-- el **código de su municipio**: 5 cifras elegidas al azar por GoMad (p. ej. `79929`; no es el código postal).
+- el **código de su municipio**: 5 cifras elegidas al azar por GoMad (Galapagar es `80634`; **no es el código
+  postal**, para que no lo adivine cualquiera).
 
 Solo ve, y solo puede marcar como entregados, los pedidos de los códigos postales de ese municipio. La sesión dura
 12 horas y se recuerda en el navegador hasta «Cerrar sesión». Con 2 o más pedidos aparece **«Ver ruta para
@@ -55,12 +59,11 @@ vería nadie).
 
 | Usuario | Municipios |
 |---|---|
-| `voluntariogomad1@gmail.com` (Lucía) | `80634` (Galapagar, CP 28260 y 28420), `79929` (San Esteban de Gormaz) y `59027` (Madrid) |
-| `voluntariogomad2@gmail.com` (Carlos) | `80634` y `79929` |
-| `voluntariogomad3@gmail.com` (Marta, **menor de edad**: no ve pedidos con alcohol) | `80634` y `79929` |
-| `voluntariogomad4@gmail.com`, `voluntariogomad5@gmail.com` (Javier, Ana) | `59027` — Madrid (CP 280xx) |
+| `voluntariogomad1@gmail.com` (Lucía), `voluntariogomad2@gmail.com` (Carlos), `voluntariogomad4@gmail.com` (Javier), `voluntariogomad5@gmail.com` (Ana) | `80634` — Galapagar (CP 28260 y 28420) |
+| `voluntariogomad3@gmail.com` (Marta, **menor de edad**: no ve pedidos con alcohol) | `80634` — Galapagar |
 
-En producción (`appsettings.json`) solo está **Galapagar** (`80634`), el municipio del piloto.
+Solo existe **Galapagar** (`80634`), el municipio del piloto, también en desarrollo: no se puede registrar a nadie
+ni hacer pedidos con otro código postal.
 
 **Dar de alta un voluntario o un municipio**: en `appsettings.json` (secciones `Municipios` y `Voluntarios`, ver
 `GoMad.Server/Volunteers.cs`). La contraseña se guarda como hash, que se calcula con

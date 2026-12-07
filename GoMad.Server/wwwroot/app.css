@@ -247,3 +247,7 @@ dialog::backdrop { background: rgba(0, 0, 0, .45); }
 .check a { color: var(--primary); font-weight: 600; }
 .legal-footer { max-width: 640px; margin: 8px auto 32px; padding: 0 20px; text-align: center; font-size: 18px; color: var(--text-2); }
 .legal-footer a { color: var(--primary); }
+
+/* Recuadro de pedidos en curso (pantalla principal) y estado en «Mis pedidos». */
+#main-orders-text { white-space: pre-line; }
+.caption.strong { font-weight: 600; }

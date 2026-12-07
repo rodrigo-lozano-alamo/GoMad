@@ -10,16 +10,13 @@ public sealed record UserProfile(string Name, string Phone, string PostalCode, s
     /// <summary>Piso y puerta (opcional): «2º B» (pregunta 3.3).</summary>
     public string Floor { get; init; } = string.Empty;
 
-    /// <summary>Indicaciones para llegar (opcional): urbanización, cómo llamar al timbre… (pregunta 3.3).</summary>
-    public string Directions { get; init; } = string.Empty;
-
     // Claves de Preferences en un único sitio (no cambiarlas: se perderían los datos ya guardados).
     const string NameKey = "Name";
     const string PhoneKey = "Phone";
     const string PostalCodeKey = "PostalCode";
     const string StreetKey = "Street";
     const string FloorKey = "Floor";
-    const string DirectionsKey = "Directions";
+    const string DirectionsKey = "Directions"; // Ya no se usa (se quitó «Cómo llegar»): solo para borrarlo.
     const string IsFirstTimeKey = "IsFirstTime";
 
     /// <summary>true si la persona ya ha rellenado sus datos al menos una vez.</summary>
@@ -32,7 +29,6 @@ public sealed record UserProfile(string Name, string Phone, string PostalCode, s
         Preferences.Default.Get(StreetKey, string.Empty))
     {
         Floor = Preferences.Default.Get(FloorKey, string.Empty),
-        Directions = Preferences.Default.Get(DirectionsKey, string.Empty),
     };
 
     public void Save()
@@ -42,7 +38,7 @@ public sealed record UserProfile(string Name, string Phone, string PostalCode, s
         Preferences.Default.Set(PostalCodeKey, PostalCode);
         Preferences.Default.Set(StreetKey, Street);
         Preferences.Default.Set(FloorKey, Floor);
-        Preferences.Default.Set(DirectionsKey, Directions);
+        Preferences.Default.Remove(DirectionsKey);
         Preferences.Default.Set(IsFirstTimeKey, false);
     }
 
@@ -51,7 +47,6 @@ public sealed record UserProfile(string Name, string Phone, string PostalCode, s
         CollapseSpaces(Name), CollapseSpaces(Phone), PostalCode.Trim(), CollapseSpaces(Street))
     {
         Floor = CollapseSpaces(Floor),
-        Directions = CollapseSpaces(Directions),
     };
 
     /// <summary>«Calle Real 3, 2º B (CP 28260)».</summary>
@@ -75,8 +70,6 @@ public sealed record UserProfile(string Name, string Phone, string PostalCode, s
             return (ProfileField.Street, "Escribe la calle y el número de tu casa.");
         if (Floor.Length > 40)
             return (ProfileField.Floor, "El piso y la puerta son demasiado largos.");
-        if (Directions.Length > 300)
-            return (ProfileField.Directions, "Las indicaciones son demasiado largas.");
         return null;
     }
 
@@ -113,5 +106,4 @@ public enum ProfileField
     PostalCode,
     Street,
     Floor,
-    Directions,
 }

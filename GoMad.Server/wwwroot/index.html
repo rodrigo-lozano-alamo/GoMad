@@ -58,15 +58,20 @@
         <input id="postal" name="postal" inputmode="numeric" autocomplete="postal-code" maxlength="5" placeholder="Ejemplo: 28001">
       </div>
       <div class="field">
-        <label for="street">Calle, número y piso</label>
-        <input id="street" name="street" autocomplete="street-address" maxlength="120" placeholder="Ejemplo: Calle Mayor 5, 2ºB">
+        <label for="street">Calle y número</label>
+        <input id="street" name="street" autocomplete="street-address" maxlength="120" placeholder="Ejemplo: Calle Real 5">
       </div>
+      <div class="field">
+        <label for="floor">Piso y puerta (si tienes)</label>
+        <input id="floor" name="floor" maxlength="40" placeholder="Ejemplo: 2º B">
+      </div>
+
 
       <label id="privacy-row" class="check">
         <input id="privacy" type="checkbox">
         <span>He leído la <a href="privacidad.html" target="_blank" rel="noopener">política de privacidad</a> y acepto
           que GoMad guarde mi nombre, teléfono y dirección, y lo que pida (que puede incluir productos de farmacia), para traerme
-          los pedidos. Solo lo verán los voluntarios de mi zona.</span>
+          los pedidos. Mi nombre, mi teléfono y mi dirección solo los verá el voluntario que lleve cada pedido.</span>
       </label>
 
       <p id="setup-error" class="error" role="alert" hidden></p>
@@ -77,7 +82,7 @@
     <!-- Solo en «Mis datos». Derecho de supresión (RGPD): borra todo lo de esta persona. -->
     <button type="button" id="setup-delete" class="btn btn-danger-outline" hidden>🗑  Borrar mis datos</button>
 
-    <button type="button" class="btn btn-help" data-action="help">📞  Llamar para pedir ayuda</button>
+    <button type="button" class="btn btn-help" data-action="help" hidden>📞  Llamar para pedir ayuda</button>
   </section>
 
   <!-- ═════════════ Principal ═════════════ -->
@@ -88,6 +93,11 @@
     </div>
 
     <p id="delivery-address" class="address"></p>
+
+    <!-- Pedidos en curso: quién lo lleva (se actualiza cada 2 minutos) -->
+    <div id="main-orders" class="card stack notice" hidden aria-live="polite">
+      <p id="main-orders-text" class="badge"></p>
+    </div>
 
     <!-- Solicitudes de contacto de emergencia que esperan respuesta -->
     <div id="main-requests" class="card stack notice" hidden>
@@ -104,7 +114,7 @@
         </button>
       </div>
       <p id="status" class="status" aria-live="polite"></p>
-      <p class="caption center">Por ejemplo: «Necesito una barra de pan, un litro de leche y una caja de tiritas».</p>
+      <p class="caption center">Por ejemplo: «Necesito una barra de pan, un litro de leche y un paquete de pañuelos». Si prefieres, también puedes escribirlo abajo.</p>
     </div>
 
     <div class="card stack">
@@ -119,14 +129,16 @@
       <button type="button" id="send" class="btn btn-primary btn-big">✔  Enviar pedido</button>
     </div>
 
-    <button type="button" class="btn btn-help" data-action="help">📞  Llamar para pedir ayuda</button>
+    <button type="button" class="btn btn-secondary" data-action="my-orders">📋  Mis pedidos anteriores</button>
+    <button type="button" class="btn btn-secondary" data-action="my-contacts">🆘  Mis contactos de emergencia</button>
+    <button type="button" class="btn btn-help" data-action="help" hidden>📞  Llamar para pedir ayuda</button>
   </section>
 
   <!-- ═════════════ Mis pedidos ═════════════ -->
   <section id="view-orders" class="view" hidden aria-labelledby="orders-title">
     <button type="button" class="btn btn-secondary back" data-action="back">←  Volver</button>
     <h1 id="orders-title" tabindex="-1">Mis pedidos</h1>
-    <p class="subtitle">Aquí están los pedidos que has hecho. Puedes volver a pedir lo mismo con un toque.</p>
+    <p class="subtitle">Aquí están los pedidos que has hecho. Puedes cancelar uno mientras ningún voluntario lo haya cogido, o volver a pedir lo mismo con un toque.</p>
     <ul id="orders-list" class="list"></ul>
     <p id="orders-empty" class="subtitle" hidden>Todavía no has hecho ningún pedido.</p>
   </section>
@@ -211,8 +223,7 @@
     <div class="card stack center">
       <p class="dev-icon" aria-hidden="true">🚧</p>
       <h2>Estamos preparando esta parte</h2>
-      <p>Muy pronto podrás añadir una tarjeta u otra forma de pago para tus pedidos.</p>
-      <p class="caption">Mientras tanto, paga al voluntario cuando te lleve el pedido, como siempre.</p>
+      <p>Muy pronto podrás añadir tu tarjeta para pagar tus pedidos desde la app.</p>
     </div>
   </section>
 
@@ -245,7 +256,8 @@
     <button type="button" class="btn btn-secondary back" data-action="back">←  Volver</button>
     <h1 id="vol-title" tabindex="-1">¡Bienvenido, voluntario!</h1>
     <p id="vol-who" class="caption center"></p>
-    <p class="subtitle">Pedidos pendientes de llevar a casa de cada persona.</p>
+    <p id="vol-summary" class="caption center" hidden></p>
+    <p class="subtitle">Los pedidos que llevas tú y los que están esperando a un voluntario. Pulsa «Lo llevo yo» para quedarte con uno.</p>
     <p id="vol-source" class="caption center" aria-live="polite"></p>
     <div class="row">
       <button type="button" id="vol-refresh" class="btn btn-secondary">🔄  Actualizar</button>
@@ -259,7 +271,7 @@
       <ol id="vol-route-stops" class="steps"></ol>
     </div>
     <ul id="vol-list" class="list"></ul>
-    <p id="vol-empty" class="subtitle" hidden>No hay pedidos pendientes. ¡Buen trabajo!</p>
+    <p id="vol-empty" class="subtitle" hidden>No hay pedidos esperando. ¡Buen trabajo!</p>
   </section>
 
 </main>
@@ -278,6 +290,7 @@
       <label for="dialog-input" class="visually-hidden">Código</label>
       <input id="dialog-input" autocomplete="off" maxlength="64">
     </div>
+    <div id="dialog-choices" class="dialog-buttons" hidden></div>
     <div class="dialog-buttons">
       <button id="dialog-ok" value="ok" class="btn btn-primary"></button>
       <button id="dialog-cancel" value="cancel" class="btn btn-secondary"></button>

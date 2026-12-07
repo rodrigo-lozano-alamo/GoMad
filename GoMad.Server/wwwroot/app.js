@@ -4,7 +4,9 @@
 "use strict";
 
 const CONFIG = {
-  helpPhoneNumber: "+34123456789", // Igual que AppConfig.HelpPhoneNumber de la app: cambiar por el real.
+  // Igual que AppConfig.HelpPhoneNumber de la app. Vacío = todavía no hay teléfono de ayuda (pregunta 8.1) y el
+  // botón «Llamar para pedir ayuda» no se enseña.
+  helpPhoneNumber: "",
   speechCulture: "es-ES",
   deliveryCountry: "España",
   // Rutas relativas: valen tanto en la raíz como bajo cualquier URL de túnel.
@@ -19,6 +21,7 @@ const KEYS = {
   beneficiary: "gomad.beneficiary",   // { id, token }: identificador GoMad de esta persona.
   helperRequests: "gomad.helperRequests", // Solicitudes enviadas como contacto de emergencias.
   voice: "gomad.voice",               // Avisos por voz sí/no.
+  clientKey: "gomad.clientKey",       // Clave secreta de este navegador: demuestra que los pedidos son suyos.
 };
 const MAX_STORED_ORDERS = 200;
 
@@ -68,7 +71,24 @@ function validateProfile(p) {
   if (/[^\d +\-.()]/.test(p.phone)) return ["phone", "El teléfono solo puede tener números."];
   if (!/^\d{5}$/.test(p.postalCode)) return ["postal", "El código postal debe tener 5 números."];
   if (p.street.length < 3) return ["street", "Escribe la calle donde vives."];
+  if ((p.floor || "").length > 40) return ["floor", "El piso y la puerta son demasiado largos."];
   return null;
+}
+
+/** «Calle Real 5, 2º B» (como AddressDisplay de la app). */
+const addressOf = (p) => `${p.street}${p.floor ? ", " + p.floor : ""}`;
+
+/**
+ * Clave secreta de este navegador (como DeviceKey de la app). El servidor solo guarda su huella, y con ella
+ * sabe qué pedidos son de esta persona: para ver cómo van, cancelarlos o borrarlos.
+ */
+function clientKey() {
+  let key = readJson(KEYS.clientKey, null);
+  if (typeof key === "string" && key.length >= 20) return key;
+  const bytes = crypto.getRandomValues(new Uint8Array(32));
+  key = btoa(String.fromCharCode(...bytes)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+  writeJson(KEYS.clientKey, key);
+  return key;
 }
 
 /** "612 345 678": se lee mejor y la voz lo dice como se dice en España. */
@@ -224,6 +244,7 @@ function ask({ title, message = "", ok = "Entendido", cancel = null, input = nul
   $("dialog-input-wrap").hidden = !input;
   field.value = "";
   field.placeholder = input?.placeholder || "";
+  field.maxLength = input?.maxLength || 64;
 
   return new Promise((resolve) => {
     dialog.addEventListener("close", () => {
@@ -233,6 +254,29 @@ function ask({ title, message = "", ok = "Entendido", cancel = null, input = nul
     dialog.returnValue = "";
     dialog.showModal();
     (input ? field : $("dialog-ok")).focus();
+  });
+}
+
+/**
+ * Ventana con varias opciones (como DisplayActionSheetAsync de la app). Devuelve el índice elegido o null.
+ */
+function choose({ title, message = "", options, cancel = "Volver" }) {
+  const box = $("dialog-choices");
+  box.replaceChildren(...options.map((text, i) => {
+    const b = el("button", "btn btn-secondary", text);
+    b.value = `choice-${i}`;
+    return b;
+  }));
+  box.hidden = false;
+  $("dialog-ok").hidden = true;
+  const answer = ask({ title, message, cancel });
+  box.querySelector("button")?.focus();
+  return answer.then(() => {
+    box.hidden = true;
+    box.replaceChildren();
+    $("dialog-ok").hidden = false;
+    const m = /^choice-(\d+)$/.exec(dialog.returnValue);
+    return m ? Number(m[1]) : null;
   });
 }
 
@@ -278,6 +322,9 @@ const speaker = {
 
 // ───────────── Llamada de ayuda ─────────────
 
+// Sin teléfono de ayuda configurado, el botón no se enseña (pregunta 8.1).
+for (const b of document.querySelectorAll("[data-action=help]")) b.hidden = !CONFIG.helpPhoneNumber;
+
 async function helpCall() {
   const call = await ask({
     title: "Llamar para pedir ayuda",
@@ -299,6 +346,7 @@ function openSetup(editing) {
   $("phone").value = p.phone;
   $("postal").value = p.postalCode;
   $("street").value = p.street;
+  $("floor").value = p.floor || "";
   $("setup-title").textContent = editing ? "Mis datos" : "¡Bienvenido a GoMad!";
   $("setup-subtitle").textContent = editing
     ? "Cambia lo que quieras y pulsa «Guardar cambios»."
@@ -332,11 +380,12 @@ $("setup-delete").addEventListener("click", async () => {
   });
 
   // 1. Los pedidos del historial de este navegador (también los hechos antes de tener identificador GoMad).
+  // Con la clave de este navegador se borran todos sus pedidos del servidor, aunque ya no estén en el historial.
   const orderIds = readJson(KEYS.orders, []).map((o) => o.id).filter(Boolean);
-  if (orderIds.length) {
+  if (orderIds.length || readJson(KEYS.clientKey, null)) {
     const response = await api(`${CONFIG.ordersApi}/borrar`, {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: { "Content-Type": "application/json", "X-Client-Key": clientKey() },
       body: JSON.stringify({ ids: orderIds }),
     });
     if (!response?.ok) return failed();
@@ -375,6 +424,7 @@ $("setup-form").addEventListener("submit", async (e) => {
     phone: collapse($("phone").value),
     postalCode: $("postal").value.trim(),
     street: collapse($("street").value),
+    floor: collapse($("floor").value),
   };
 
   const problem = validateProfile(profile);
@@ -387,8 +437,11 @@ $("setup-form").addEventListener("submit", async (e) => {
   $("setup-save").disabled = true;
   const zone = await api(`zonas/${encodeURIComponent(profile.postalCode)}`);
   $("setup-save").disabled = false;
-  if (zone?.ok && (await zone.json()).servida === false)
-    return setupError("GoMad todavía no está disponible en tu municipio. Revisa que el código postal sea correcto.", "postal");
+  if (zone?.ok) {
+    const answer = await zone.json().catch(() => ({}));
+    if (answer.servida === false)
+      return setupError(answer.mensaje || "GoMad todavía no está disponible en tu municipio. Revisa que el código postal sea correcto.", "postal");
+  }
 
   if (!writeJson(KEYS.profile, profile))
     return setupError("Este navegador no deja guardar datos (¿modo privado?). Prueba en una ventana normal.");
@@ -410,10 +463,11 @@ function openMain() {
   const p = loadProfile();
   if (!p) return openSetup(false);
   $("main-title").textContent = p.name ? `¡Hola, ${p.name.split(" ")[0]}!` : "¡Hola!";
-  $("delivery-address").textContent = `🏠  Te lo llevamos a: ${p.street} (CP ${p.postalCode})`;
+  $("delivery-address").textContent = `🏠  Te lo llevamos a: ${addressOf(p)} (CP ${p.postalCode})`;
   showView("main");
   setListeningUi(false);
-  sendPendingOrders();
+  refreshOrders(); // Reenvía pendientes y mira cómo van los pedidos enviados.
+  showOrdersInProgress();
   refreshContacts(); // Por si alguien ha pedido ser su contacto de emergencia.
   startContactsPolling();
 }
@@ -591,6 +645,14 @@ async function finishListening(heard) {
 
   orderBox.value = combine(recognizer.committed, result?.textoCorregido?.trim() || heard);
   updateActionButtons();
+  if (result?.excluidos?.length) {
+    // Pedía algo que GoMad no puede llevar (tabaco, lotería, butano, medicamentos con receta…): el servidor ya lo
+    // ha quitado del texto y aquí se le explica.
+    const warning = result.respuesta || "He quitado de tu pedido algo que no podemos llevar. Revísalo y toca «Enviar pedido».";
+    $("status").textContent = "⚠ " + warning;
+    speaker.speak(warning);
+    return;
+  }
   if (result?.tipo === "dudoso") {
     $("status").textContent = "No estoy seguro de haberte entendido. Revisa el texto: si está bien, toca «Enviar pedido»; si no, «Borrar».";
     speaker.speak(result.respuesta || "No estoy seguro de haberte entendido. Revisa tu pedido.");
@@ -655,7 +717,7 @@ $("send").addEventListener("click", async () => {
   const p = loadProfile();
   const confirm = await ask({
     title: "¿Enviamos tu pedido?",
-    message: `${text}\n\nTe lo llevaremos a:\n${p.street} (CP ${p.postalCode})`,
+    message: `${text}\n\nTe lo llevaremos a:\n${addressOf(p)} (CP ${p.postalCode})`,
     ok: "Sí, enviar",
     cancel: "No, todavía no",
   });
@@ -673,7 +735,7 @@ $("send").addEventListener("click", async () => {
     const failed =
       result === "too-many" ? "Se han enviado muchos pedidos seguidos. Espera un minuto y vuelve a intentarlo."
       : result === "invalid" ? (lastRejection || "Hay algún dato que no es correcto. Revisa «Mis datos» en el menú y vuelve a intentarlo.")
-      : "No se ha podido enviar. Inténtalo otra vez. Si sigue sin funcionar, toca «Llamar para pedir ayuda».";
+      : "No se ha podido enviar. Inténtalo otra vez en un momento.";
     speaker.speak(failed);
     await ask({ title: "No se ha podido enviar", message: failed });
     return;
@@ -685,9 +747,14 @@ $("send").addEventListener("click", async () => {
     message = "Ahora mismo no hay internet. Tu pedido está guardado y se enviará solo en cuanto haya conexión (con esta página abierta). Puedes verlo en Menú → «Mis pedidos anteriores».";
   } else {
     title = "¡Pedido enviado!";
-    message = `Un voluntario te lo llevará a ${p.street}.` + (p.phone ? ` Antes te llamará al ${formatPhone(p.phone)}.` : "");
+    // El servidor dice cuándo esperarlo según el horario de reparto (pregunta 4.5).
+    // Si el pedido llevaba algo que no se puede llevar (tabaco, lotería…), el servidor lo ha quitado y lo dice.
+    message = (lastCreated?.aviso ? lastCreated.aviso + " " : "")
+      + (lastDeliveryMessage || "Un voluntario lo recogerá en cuanto pueda.")
+      + ` Te lo llevará a ${addressOf(p)}.` + (p.phone ? ` Si necesita algo, te llamará al ${formatPhone(p.phone)}.` : "");
   }
 
+  showOrdersInProgress();
   vibrate();
   speaker.speak(`${title}. ${message}`);
   await ask({ title, message, ok: "Vale" });
@@ -723,7 +790,11 @@ function createOrder(text, p) {
     phone: p.phone,
     postalCode: p.postalCode,
     street: p.street,
+    floor: p.floor || null,
     beneficiaryId: isGoMadId(readJson(KEYS.beneficiary, null)?.id) ? readJson(KEYS.beneficiary, null).id : null,
+    status: null,        // "pendiente" | "aceptado" | "entregado" | "cancelado", según el servidor.
+    volunteerName: null, // Quién lo lleva.
+    rejectedReason: null,
     sentToServer: false,
     pending: false,
     delivered: false,
@@ -731,17 +802,28 @@ function createOrder(text, p) {
 }
 
 let lastRejection = null;
+let lastDeliveryMessage = null;
+let lastCreated = null; // Respuesta del servidor: { texto, aviso } (lo que haya quitado, como el tabaco).
 
 /** "sent" | "offline" | "invalid" | "too-many" */
 async function postOrder(order) {
   const body = JSON.stringify({
     id: order.id, createdAt: order.createdAt, text: order.text, name: order.name,
     phone: order.phone, postalCode: order.postalCode, street: order.street,
+    floor: order.floor || null,
     beneficiaryId: order.beneficiaryId || null,
+    clientKey: clientKey(),
   });
+  lastRejection = null;
+  lastCreated = null;
   const response = await api(CONFIG.ordersApi, { method: "POST", headers: { "Content-Type": "application/json" }, body });
   if (!response) return "offline";
-  if (response.ok) return "sent";
+  if (response.ok) {
+    const created = await response.json().catch(() => ({}));
+    lastDeliveryMessage = created.mensajeEntrega || null;
+    lastCreated = created;
+    return "sent";
+  }
   if (response.status === 400) return "invalid";
   if (response.status === 422) {
     // Zona no servida o producto excluido (tabaco, lotería, receta…): el servidor explica el motivo.
@@ -756,7 +838,8 @@ async function sendOrder(order) {
   const result = await postOrder(order);
   const orders = loadOrders();
   if (result === "sent") {
-    orders.unshift({ ...order, sentToServer: true });
+    // Se guarda tal y como lo verá el voluntario (sin lo que se haya quitado).
+    orders.unshift({ ...order, text: lastCreated?.texto || order.text, sentToServer: true, status: "pendiente" });
     saveOrders(orders); // Si falla la copia local no es un error: el pedido ya está en el servidor.
     return "sent";
   }
@@ -769,47 +852,163 @@ async function sendOrder(order) {
 
 let retrying = false;
 
-/** Reenvía los pedidos que se quedaron sin enviar y avisa si se han enviado. */
+/**
+ * Reenvía los pedidos que se quedaron sin enviar (como RetryPendingAsync de la app).
+ * Devuelve { sent, rejection }: cuántos se han enviado y, si alguno se ha rechazado, por qué.
+ */
 async function sendPendingOrders() {
-  if (retrying) return;
+  if (retrying) return { sent: 0, rejection: null };
   retrying = true;
   try {
     const pending = loadOrders().filter((o) => o.pending);
-    const sent = new Set();
+    const sent = new Map(); // id → texto final
+    const rejected = new Map();
     for (const order of pending) {
       const result = await postOrder(order);
       if (result === "offline" || result === "too-many") break; // Seguramente sigue sin conexión.
-      sent.add(order.id); // "invalid" tampoco se reintenta para siempre.
+      if (result === "sent") sent.set(order.id, lastCreated?.texto || null);
+      else rejected.set(order.id, lastRejection || "hay algún dato que no es correcto"); // No se reintenta para siempre.
     }
-    if (!sent.size) return;
-
-    saveOrders(loadOrders().map((o) => (sent.has(o.id) ? { ...o, pending: false, sentToServer: true } : o)));
-    if (currentView === "main" && !recognizer.listening && !isSending) {
-      $("status").textContent = sent.size === 1
-        ? "✔ Tu pedido pendiente ya se ha enviado a los voluntarios."
-        : `✔ Tus ${sent.size} pedidos pendientes ya se han enviado a los voluntarios.`;
+    if (sent.size || rejected.size) {
+      saveOrders(loadOrders().map((o) =>
+        sent.has(o.id) ? { ...o, text: sent.get(o.id) || o.text, pending: false, sentToServer: true, status: "pendiente" }
+        : rejected.has(o.id) ? { ...o, pending: false, rejectedReason: rejected.get(o.id) }
+        : o));
     }
-    if (currentView === "orders") renderMyOrders();
+    return { sent: sent.size, rejection: rejected.size ? [...rejected.values()][0] : null };
   } finally {
     retrying = false;
   }
 }
 
-window.addEventListener("online", sendPendingOrders);
+/** Pregunta al servidor cómo van los pedidos enviados. Devuelve los cambios: [{ before, after }]. */
+async function refreshStatuses() {
+  const open = loadOrders().filter((o) => o.sentToServer && !o.delivered && o.status !== "cancelado").slice(0, 50);
+  if (!open.length) return [];
+  const response = await api(`${CONFIG.ordersApi}/estado`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", "X-Client-Key": clientKey() },
+    body: JSON.stringify({ ids: open.map((o) => o.id) }),
+  });
+  if (!response?.ok) return [];
+  const views = new Map((await response.json().catch(() => [])).map((v) => [v.id, v]));
+
+  const changes = [];
+  const updated = loadOrders().map((o) => {
+    const v = views.get(o.id);
+    if (!v) return o;
+    const after = { ...o, status: v.estado, volunteerName: v.voluntario || null, delivered: v.estado === "entregado" };
+    if (after.status !== o.status || after.volunteerName !== o.volunteerName) changes.push({ before: o, after });
+    return after;
+  });
+  if (changes.length) saveOrders(updated);
+  return changes;
+}
+
+/** Qué decirle a la persona cuando cambia el estado de un pedido (como DescribeChange de la app). */
+function describeChange({ after }) {
+  switch (after.status) {
+    case "aceptado": return `${after.volunteerName || "Un voluntario"} va a llevarte tu pedido.`;
+    case "entregado": return "Tu pedido ya está entregado.";
+    case "cancelado": return "Tu pedido se ha cancelado porque no ha podido llevarlo ningún voluntario. Puedes volver a pedirlo.";
+    default: return null;
+  }
+}
+
+/** Reenvía pendientes, mira cómo van los pedidos y avisa por escrito y en voz alta de lo que haya cambiado. */
+async function refreshOrders() {
+  const retry = await sendPendingOrders();
+  const changes = await refreshStatuses();
+  showOrdersInProgress();
+  if (currentView === "orders") renderMyOrders();
+  if (currentView !== "main" || recognizer.listening || isSending) return;
+
+  const messages = [];
+  if (retry.sent)
+    messages.push(retry.sent === 1
+      ? "Tu pedido pendiente ya se ha enviado a los voluntarios."
+      : `Tus ${retry.sent} pedidos pendientes ya se han enviado a los voluntarios.`);
+  if (retry.rejection) messages.push(`Un pedido que estaba guardado no se ha podido enviar: ${retry.rejection}`);
+  messages.push(...changes.map(describeChange).filter(Boolean));
+  if (!messages.length) return;
+
+  const text = messages.join(" ");
+  $("status").textContent = "🔔 " + text;
+  speaker.speak(text);
+  vibrate();
+}
+
+/** Recuadro de la pantalla principal con los pedidos que están en marcha. */
+function showOrdersInProgress() {
+  const inProgress = loadOrders().filter((o) => o.sentToServer && (o.status === "pendiente" || o.status === "aceptado"));
+  $("main-orders").hidden = inProgress.length === 0;
+  $("main-orders-text").textContent = inProgress.length === 1
+    ? `Tu pedido: ${statusText(inProgress[0])}`
+    : "Tus pedidos:\n" + inProgress.map((o) => `• ${statusText(o)}`).join("\n");
+}
+
+// Mientras la pantalla principal está abierta, cada 2 minutos se mira cómo van los pedidos.
+setInterval(() => {
+  if (document.visibilityState === "visible" && !dialog.open && (currentView === "main" || currentView === "orders")) refreshOrders();
+}, 120000);
+
+window.addEventListener("online", refreshOrders);
 document.addEventListener("visibilitychange", () => {
   if (document.visibilityState === "visible") {
-    sendPendingOrders();
+    refreshOrders();
     if (currentView === "main" || currentView === "contacts") refreshContacts();
   }
 });
 
 // ═════════════ Mis pedidos ═════════════
 
+/** Como StatusDisplay de la app. */
 function statusText(o) {
-  if (o.delivered) return "✔ Entregado";
-  if (o.sentToServer) return "📨 Enviado a los voluntarios";
+  if (o.rejectedReason) return `✖ No se ha enviado: ${o.rejectedReason}`;
+  if (o.status === "cancelado") return "✖ Cancelado";
+  if (o.delivered || o.status === "entregado") return "✔ Entregado";
+  if (o.status === "aceptado") return `🙋 ${o.volunteerName || "Un voluntario"} te lo lleva`;
+  if (o.sentToServer) return "📨 Enviado. Esperando a que un voluntario lo coja";
   if (o.pending) return "⏳ Se enviará solo en cuanto haya internet";
   return "📱 Guardado en este navegador";
+}
+
+/** Se puede cancelar mientras ningún voluntario lo haya aceptado (pregunta 4.7). Sin enviar, se quita sin más. */
+const canCancel = (o) => !o.rejectedReason && !o.delivered
+  && (o.pending || (o.sentToServer && (o.status === "pendiente" || o.status == null)));
+
+async function cancelOrder(o) {
+  const sure = await ask({ title: "¿Cancelar el pedido?", message: `${o.text}\n\nNo se te cobrará nada.`, ok: "Sí, cancelar", cancel: "No" });
+  if (!sure) return;
+
+  if (o.pending) {
+    // Todavía no había llegado al servidor: basta con no enviarlo.
+    saveOrders(loadOrders().map((x) => (x.id === o.id ? { ...x, pending: false, status: "cancelado" } : x)));
+    speaker.speak("Pedido cancelado.");
+    return renderMyOrders();
+  }
+
+  const response = await api(`${CONFIG.ordersApi}/${encodeURIComponent(o.id)}/cancelar`, {
+    method: "POST",
+    headers: { "X-Client-Key": clientKey() },
+  });
+  if (response?.ok) {
+    saveOrders(loadOrders().map((x) => (x.id === o.id ? { ...x, status: "cancelado" } : x)));
+    speaker.speak("Pedido cancelado.");
+  } else if (response?.status === 409) {
+    const { mensaje } = await response.json().catch(() => ({}));
+    await ask({
+      title: "Ya no se puede cancelar",
+      message: mensaje || "Un voluntario ya se está encargando de tu pedido. Si necesitas cambiar algo, díselo cuando te llame.",
+    });
+    await refreshStatuses();
+  } else if (response?.status === 404 || response?.status === 403) {
+    await ask({ title: "No se ha podido cancelar", message: "Este pedido ya no está en GoMad." });
+  } else {
+    await ask({ title: "No se ha podido cancelar", message: "No hay conexión con GoMad. Inténtalo otra vez en un momento." });
+  }
+  renderMyOrders();
+  showOrdersInProgress();
 }
 
 function renderMyOrders() {
@@ -823,7 +1022,8 @@ function renderMyOrders() {
     li.append(
       el("p", "caption", `🕒 ${formatDate(o.createdAt)}`),
       el("p", "order-text", o.text),
-      el("p", "caption", statusText(o)),
+      el("p", "caption strong", statusText(o)),
+      ...(canCancel(o) ? [button("✖  Cancelar este pedido", "btn btn-danger-outline", () => cancelOrder(o))] : []),
       button("🔁  Pedir lo mismo otra vez", "btn btn-secondary", () => {
         openMain();
         orderBox.value = combine(orderBox.value, o.text);
@@ -1149,10 +1349,27 @@ $("vol-login-form").addEventListener("submit", async (e) => {
 });
 
 function showVolunteerOrders(orders) {
+  $("vol-title").textContent = volunteerSession.nombre ? `¡Hola, ${volunteerSession.nombre}!` : "¡Bienvenido, voluntario!";
   $("vol-who").textContent = `📍 ${volunteerSession.nombreMunicipio} (${volunteerSession.municipio}) · ${volunteerSession.usuario}`;
   showView("volunteer");
   renderVolunteerOrders(orders);
+  loadVolunteerSummary();
   startVolunteerAutoRefresh();
+}
+
+/** Pedidos entregados y horas (para los certificados de voluntariado) y teléfono del coordinador. */
+async function loadVolunteerSummary() {
+  const response = await api("voluntarios/resumen", { headers: authHeaders() });
+  if (!response?.ok) return;
+  const s = await response.json().catch(() => null);
+  if (!s) return;
+  if (s.telefonoCoordinador) volunteerSession.telefonoCoordinador = s.telefonoCoordinador;
+  const box = $("vol-summary");
+  box.hidden = false;
+  box.textContent = s.entregados === 0
+    ? "Todavía no has entregado ningún pedido."
+    : `Has entregado ${s.entregados} ${s.entregados === 1 ? "pedido" : "pedidos"} · `
+      + (s.horas < 0.5 ? "menos de media hora de voluntariado." : `unas ${String(s.horas).replace(".", ",")} horas de voluntariado.`);
 }
 
 async function refreshVolunteer() {
@@ -1164,6 +1381,7 @@ async function refreshVolunteer() {
     return; // Se deja la lista que hubiera.
   }
   renderVolunteerOrders(result.orders);
+  loadVolunteerSummary();
 }
 
 function startVolunteerAutoRefresh() {
@@ -1227,7 +1445,8 @@ function renderRoute(allOrders) {
 
 function renderVolunteerOrders(orders) {
   const time = new Date().toLocaleTimeString("es-ES", { hour: "2-digit", minute: "2-digit" });
-  $("vol-source").textContent = `Actualizado a las ${time}. ${orders.length === 1 ? "1 pedido pendiente" : `${orders.length} pedidos pendientes`}.`;
+  const mine = orders.filter((o) => o.mine).length;
+  $("vol-source").textContent = `Actualizado a las ${time}. Llevas ${mine} · Disponibles ${orders.length - mine}.`;
   $("vol-empty").hidden = orders.length > 0;
   currentVolunteerOrders = orders;
   renderRoute(orders);
@@ -1268,9 +1487,13 @@ function renderVolunteerOrders(orders) {
       li.append(box);
     }
 
-    const done = button("✔  Marcar como entregado", "btn btn-primary", () => markDelivered(o, name, address, li, done));
-    li.append(done, button("↩  Ya no puedo llevarlo", "btn btn-secondary", () => volunteerAction(o, "soltar",
-      "¿Dejas este pedido?", "Volverá a la lista para que lo lleve otro voluntario.")));
+    const done = button("✔  Entregado en mano", "btn btn-primary", () => markDelivered(o, name, address, li, done));
+    li.append(
+      done,
+      button("⚠  Problema en la entrega", "btn btn-danger-outline", () => deliveryProblem(o, name)),
+      button("↩  Ya no puedo llevarlo", "btn btn-secondary", () => volunteerAction(o, "soltar",
+        "¿Dejas este pedido?", "Volverá a la lista para que lo lleve otro voluntario. Si ya has hablado con la persona, avísale.")),
+    );
     return li;
   }));
 }
@@ -1311,8 +1534,8 @@ let currentVolunteerOrders = [];
 async function markDelivered(order, name, address, item, doneButton) {
   const confirm = await ask({
     title: "¿Pedido entregado?",
-    message: `${name}\n${address}\n\n${order.text}`,
-    ok: "Sí, entregado",
+    message: `${name}\n${address}\n\n${order.text}\n\nRecuerda: la compra se entrega en mano, nunca se deja en la puerta.`,
+    ok: "Sí, entregado en mano",
     cancel: "No",
   });
   if (!confirm) return;
@@ -1332,15 +1555,112 @@ async function markDelivered(order, name, address, item, doneButton) {
     renderRoute(currentVolunteerOrders);
     $("vol-empty").hidden = currentVolunteerOrders.length > 0;
     $("vol-source").textContent = "✔ Pedido marcado como entregado.";
+    loadVolunteerSummary();
     // Si el pedido se hizo desde este navegador, también se marca en «Mis pedidos».
     const mine = loadOrders();
     if (mine.some((o) => o.id === order.id))
-      saveOrders(mine.map((o) => (o.id === order.id ? { ...o, delivered: true } : o)));
+      saveOrders(mine.map((o) => (o.id === order.id ? { ...o, delivered: true, status: "entregado" } : o)));
     return;
   }
 
   doneButton.disabled = false;
   await ask({ title: "No se ha podido guardar", message: "No hay conexión con GoMad. Inténtalo otra vez en un momento." });
+}
+
+// ───── Protocolo de entrega (pregunta 6.4), igual que en la app ─────
+// 1. Emergencia clara (caída, inconsciente, muy desorientada): primero el 112.
+// 2. No abre: llamarla. Si no contesta, llamar a su contacto de emergencia.
+// 3. No se localiza a nadie: avisar al coordinador de voluntarios del ayuntamiento, que decide los siguientes pasos.
+// La compra nunca se deja en la puerta sin entregarla en mano. Cada paso queda anotado en el pedido.
+// ⚠ Protocolo PROVISIONAL: el definitivo lo acordarán el ayuntamiento y sus servicios sociales.
+
+/** Anota una incidencia en el pedido. Devuelve "ok" | "unauthorized" | "offline". */
+async function reportIncident(order, tipo, nota = null) {
+  const response = await api(`${CONFIG.ordersApi}/${encodeURIComponent(order.id)}/incidencia`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", ...authHeaders() },
+    body: JSON.stringify({ tipo, nota }),
+  });
+  if (response?.status === 401) return "unauthorized";
+  return response?.ok ? "ok" : "offline";
+}
+
+const callPhone = (phone) => { window.location.href = telHref(phone); };
+
+async function deliveryProblem(order, name) {
+  const choice = await choose({
+    title: "¿Qué ocurre?",
+    options: ["🚑  Está caída, inconsciente o muy desorientada", "🚪  No abre la puerta", "📝  Otro problema"],
+  });
+  if (choice === 0) return emergency(order);
+  if (choice === 1) return noAnswer(order, name);
+  if (choice === 2) return otherProblem(order);
+}
+
+async function emergency(order) {
+  reportIncident(order, "emergencia");
+  const doCall = await ask({
+    title: "Llama al 112 ahora",
+    message: "Ante una emergencia, lo primero es llamar al 112 y seguir sus indicaciones. Quédate con la persona si puedes.",
+    ok: "📞  Llamar al 112",
+    cancel: "Ya he llamado",
+  });
+  if (doCall) callPhone("112");
+  await ask({
+    title: "Después del 112",
+    message: "Cuando puedas, avisa a su contacto de emergencia y al coordinador de voluntarios. Toca otra vez «Problema en la entrega» → «No abre la puerta» si necesitas sus teléfonos.",
+  });
+}
+
+async function noAnswer(order, name) {
+  // Paso 1: llamarla.
+  const step1 = await choose({ title: `Primero, llama a ${name}`, options: ["📞  Llamarla por teléfono", "Ya la he llamado y no contesta"] });
+  if (step1 === 0 && order.phone) return callPhone(order.phone); // Si sigue sin abrir, volverá aquí.
+  if (step1 !== 1) return;
+
+  reportIncident(order, "no_abre");
+
+  // Paso 2: sus contactos de emergencia.
+  const contacts = order.emergencyContacts || [];
+  if (contacts.length) {
+    const options = [...contacts.map((c) => `📞  ${c.name} (${formatPhone(c.phone)})`), "No contesta nadie"];
+    const step2 = await choose({ title: "Llama a su contacto de emergencia", options });
+    if (step2 !== null && step2 < contacts.length) return callPhone(contacts[step2].phone);
+    if (step2 !== contacts.length) return;
+  } else {
+    await ask({
+      title: "No tiene contactos de emergencia",
+      message: "Esta persona no tiene contactos de emergencia en GoMad. Pasa al siguiente paso: avisar al coordinador.",
+    });
+  }
+
+  // Paso 3: el coordinador.
+  reportIncident(order, "sin_localizar");
+  await notifyCoordinator("No localizas a nadie. Avisa al coordinador de voluntarios del ayuntamiento: él decidirá los siguientes pasos.");
+}
+
+async function otherProblem(order) {
+  const note = await ask({
+    title: "Otro problema",
+    message: "Cuéntanos qué ha pasado (por ejemplo, un trato inadecuado o una compra que no corresponde).",
+    ok: "Enviar",
+    cancel: "Volver",
+    input: { placeholder: "Qué ha pasado", maxLength: 500 },
+  });
+  if (!note) return;
+  const status = await reportIncident(order, "otra", note.slice(0, 500));
+  if (status === "unauthorized") return sessionExpired();
+  await notifyCoordinator(status === "ok"
+    ? "Lo hemos anotado. Si es algo grave, avisa también al coordinador de voluntarios."
+    : "No hay conexión y no se ha podido anotar. Avisa al coordinador de voluntarios.");
+}
+
+async function notifyCoordinator(message) {
+  const text = message + "\n\nRecuerda: no dejes la compra en la puerta sin entregarla en mano.";
+  const phone = volunteerSession?.telefonoCoordinador;
+  if (!phone) return ask({ title: "Coordinador de voluntarios", message: text });
+  if (await ask({ title: "Coordinador de voluntarios", message: text, ok: "📞  Llamar al coordinador", cancel: "Ahora no" }))
+    callPhone(phone);
 }
 
 function sessionExpired() {
@@ -1380,8 +1700,10 @@ const actions = {
   "edit-data": () => openSetup(true),
   "my-contacts": openContacts,
   "my-orders": () => {
+    closeMenu();
     renderMyOrders();
     showView("orders");
+    refreshOrders(); // Al abrir, se mira cómo van.
   },
   "toggle-voice": () => {
     const on = !voiceEnabled();

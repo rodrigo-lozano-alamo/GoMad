@@ -11,6 +11,8 @@ Cada regla lleva el número de su pregunta, para poder buscarla, y aparece en un
 
 > Estado a 7 de diciembre de 2026. El servidor pasa 36 pruebas automáticas (`dotnet test GoMad.Server.Tests`).
 > La app compila para Android y Windows, **pero todavía hay que probarla en un móvil** (ver el final).
+> La **versión web** (`GoMad.Server/wwwroot`) tiene las mismas funciones que la app y se ha probado de principio a fin
+> en el navegador: es la forma más rápida de probarlo todo en el ordenador.
 
 ---
 
@@ -105,7 +107,7 @@ Cada regla lleva el número de su pregunta, para poder buscarla, y aparece en un
 | S6, 2.1 | Solo los **códigos postales de Galapagar** durante el piloto: 28260 y 28420. | Lo comprueba el registro, y además el servidor rechaza cualquier pedido de otra zona. El mensaje es el que pediste: «GoMad todavía no está disponible en tu municipio. Revisa que el código postal sea correcto». Galapagar tiene el código de municipio **80634**. |
 | S6, 3.1 | **Puede usarla cualquiera**, sin límite de edad ni requisitos. | El registro no pregunta nada más. |
 | S3, 3.4, 3.5 | **Teléfono y dirección pueden repetirse.** Un familiar puede registrar la dirección de la persona mayor. | Cada registro tiene una clave secreta propia que genera y guarda el teléfono; el servidor solo guarda su huella. Así se sabe de quién es cada pedido sin depender del teléfono ni de la dirección. |
-| 3.3 | **Piso y puerta**, más **indicaciones opcionales** para llegar. | Campos nuevos en el registro y en «Mis datos». El voluntario los ve cuando acepta el pedido. |
+| 3.3 | **Piso y puerta.** (El campo «Cómo llegar» se quitó porque liaba más de lo que ayudaba.) | Campo nuevo en el registro y en «Mis datos». El voluntario los ve cuando acepta el pedido. |
 | 3.6 | **Pedido escrito** como alternativa a la voz. | El cuadro de texto de la pantalla principal. |
 | S4 | **Solo en español.** | — |
 
@@ -113,7 +115,7 @@ Cada regla lleva el número de su pregunta, para poder buscarla, y aparece en un
 
 | # | Regla | Cómo funciona |
 |---|---|---|
-| 4.1, 4.2 | **Productos excluidos**: tabaco, lotería y apuestas, bombonas de butano, medicamentos con receta y recados que no sean compras (banco, Correos, pagar recibos…). Los productos de farmacia sin receta sí se pueden pedir. | Al terminar de hablar, la app explica en voz alta qué no se puede llevar y por qué. Si aun así se envía, el servidor lo rechaza con la misma explicación. Ver `GoMad.Server/Reglas/ProductRules.cs`. |
+| 4.1, 4.2 | **Productos excluidos**: tabaco, lotería y apuestas, bombonas de butano, medicamentos con receta y recados que no sean compras (banco, Correos, pagar recibos…). Los productos de farmacia sin receta sí se pueden pedir. | **Se quitan solos del pedido** y se avisa en voz alta: «He quitado el tabaco del pedido: se vende en estancos…». Si se escribe a mano y se envía, el servidor también lo quita y lo dice al confirmar el envío. Solo se rechaza si no queda nada más en el pedido. Ver `GoMad.Server/Reglas/ProductRules.cs`. |
 | 4.1, 6.2 | **Alcohol**: se puede pedir, pero solo lo llevan voluntarios **mayores de edad**. | El pedido se marca como «contiene alcohol», y los menores no lo ven ni pueden aceptarlo. «Sin alcohol» y «0,0» no cuentan como alcohol. |
 | 4.3 | **Tienda**: la que diga la persona o, si no dice ninguna, la más cercana del pueblo. | Se escribe en el pedido. Explicado en el aviso legal. |
 | 4.4 | Si un producto no está, se busca en **otra tienda** o se deja fuera. Si se pasa de lo reservado, se dejan productos. | Explicado en el aviso legal (lo aplica el voluntario). |
@@ -136,7 +138,7 @@ Cada regla lleva el número de su pregunta, para poder buscarla, y aparece en un
 
 | # | Regla | Cómo funciona |
 |---|---|---|
-| 10.3 | Los voluntarios **solo ven los datos personales de los pedidos que aceptan**: dirección, teléfono y lista. | Antes de aceptar ven solo la lista de la compra, el código postal y cuánto lleva esperando. Al aceptar ven nombre, teléfono, dirección, piso, indicaciones y contactos de emergencia. |
+| 10.3 | Los voluntarios **solo ven los datos personales de los pedidos que aceptan**: dirección, teléfono y lista. | Antes de aceptar ven solo la lista de la compra, el código postal y cuánto lleva esperando. Al aceptar ven nombre, teléfono, dirección, piso y contactos de emergencia. |
 | 6.4, S9 | **Entrega en mano en la puerta**, nunca en el suelo, y protocolo ante problemas. | El botón «Entregado» recuerda «entregado en mano». El protocolo guiado del botón «Problema en la entrega» es **provisional** (ver arriba). |
 | 6.1, 6.6 | Solo entran los **voluntarios dados de alta**, siempre en su municipio. | Cada voluntario tiene usuario, contraseña y código de municipio, y una sesión de 12 horas. |
 

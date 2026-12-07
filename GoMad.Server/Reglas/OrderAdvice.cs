@@ -21,10 +21,35 @@ public static class OrderAdvice
         var respuesta = result.Respuesta;
         if (excluded.Count > 0)
         {
-            var understood = result.Productos.Count > 0
-                ? $"He entendido: {RuleBasedOrderInterpreter.Describe(result.Productos)}. "
-                : "";
-            respuesta = understood + ProductRules.Explain(excluded) + " Después toca Enviar pedido.";
+            // Lo que no se puede llevar se quita directamente y se avisa (no se le pide a la persona que lo quite).
+            var clean = ProductRules.RemoveExcluded(string.IsNullOrWhiteSpace(result.TextoCorregido) ? originalText : result.TextoCorregido);
+            var removedText = ProductRules.ExplainRemoved(excluded);
+            if (!clean.Complete)
+            {
+                // Iba mezclado con otra cosa y no se ha podido separar: se le pide que lo quite.
+                respuesta = ProductRules.Explain(excluded) + " Después toca Enviar pedido.";
+            }
+            else if (clean.Text.Length == 0)
+            {
+                // No quedaba nada que se pudiera llevar.
+                return result with
+                {
+                    Tipo = InterpretationKind.NotAnOrder,
+                    Productos = [],
+                    TextoCorregido = "",
+                    Respuesta = ProductRules.Explain(excluded, askToRemove: false) + " No he añadido nada a tu pedido.",
+                    Excluidos = excluded,
+                };
+            }
+            else
+            {
+                var products = result.Productos
+                    .Where(p => ProductRules.FindExcluded($"{p.Cantidad} {p.Producto}").Count == 0)
+                    .ToList();
+                var understood = products.Count > 0 ? RuleBasedOrderInterpreter.Describe(products) : clean.Text;
+                respuesta = $"He entendido: {understood}. {removedText} Si está bien, toca Enviar pedido.";
+                result = result with { Productos = products, TextoCorregido = clean.Text };
+            }
         }
         if (pricing.ExceedsMaximum(result.ImporteEstimado))
         {

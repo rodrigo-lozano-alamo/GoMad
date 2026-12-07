@@ -76,24 +76,12 @@
                                    Placeholder="Ejemplo: 2º B"
                                    Keyboard="Text"
                                    MaxLength="40"
-                                   ReturnType="Next"
+                                   ReturnType="Done"
                                    SemanticProperties.Description="Piso y puerta"
                                    SemanticProperties.Hint="Déjalo en blanco si vives en una casa" />
                         </Border>
                     </VerticalStackLayout>
 
-                    <VerticalStackLayout Spacing="8">
-                        <Label Text="Cómo llegar (si hace falta)" Style="{StaticResource FieldLabel}" />
-                        <Border Style="{StaticResource Field}">
-                            <Entry x:Name="DirectionsEntry"
-                                   Placeholder="Ejemplo: Urbanización La Navata, el timbre no funciona"
-                                   Keyboard="Text"
-                                   MaxLength="300"
-                                   ReturnType="Done"
-                                   SemanticProperties.Description="Indicaciones para llegar"
-                                   SemanticProperties.Hint="El nombre de la urbanización, cómo llamar al timbre o cualquier cosa que ayude al voluntario" />
-                        </Border>
-                    </VerticalStackLayout>
 
                     <Label x:Name="ErrorLabel"
                            IsVisible="False"

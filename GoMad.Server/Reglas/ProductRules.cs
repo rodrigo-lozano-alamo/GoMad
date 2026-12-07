@@ -51,13 +51,86 @@ public static partial class ProductRules
     public static bool ContainsAlcohol(string? text) =>
         Alcohol.IsMatch(AlcoholFree.Replace(PlainText.Simplify(text), " "));
 
-    /// <summary>Frase para la persona: «No podemos llevar tabaco: el tabaco se vende en estancos… Quítalo del pedido.».</summary>
-    public static string Explain(IReadOnlyList<Exclusion> excluded) => excluded.Count switch
+    /// <summary>El pedido sin lo que no se puede llevar, y qué se ha quitado.</summary>
+    /// <param name="Text">El pedido limpio («Pan, leche y huevos»); vacío si no quedaba nada que se pudiera llevar.</param>
+    /// <param name="Removed">Lo que se ha quitado.</param>
+    /// <param name="Complete">false si no se ha podido separar lo excluido del resto (entonces se pide a la persona que lo quite).</param>
+    public sealed record CleanOrder(string Text, IReadOnlyList<Exclusion> Removed, bool Complete);
+
+    // Un pedido se divide en productos por comas, puntos, saltos de línea, «y» o «e».
+    static readonly Regex Separators = new(@"\s*[,;\n]\s*|\.\s+|\s+(?:y|e)\s+", RegexOptions.IgnoreCase);
+
+    /// <summary>
+    /// Quita del pedido los productos que GoMad no puede llevar (pregunta 4.1): «Pan, leche y una cajetilla de
+    /// tabaco» → «Pan y leche». Así la persona no tiene que corregirlo: solo se le avisa de lo que se ha quitado.
+    /// </summary>
+    public static CleanOrder RemoveExcluded(string? text)
+    {
+        text = (text ?? "").Trim();
+        if (FindExcluded(text).Count == 0)
+            return new(text, [], true);
+
+        var kept = new List<string>();
+        var removed = new List<Exclusion>();
+        foreach (var raw in Separators.Split(text))
+        {
+            var part = raw.Trim().TrimEnd('.', ' ');
+            if (part.Length == 0)
+                continue;
+            var found = FindExcluded(part);
+            if (found.Count == 0)
+                kept.Add(part);
+            else
+                removed.AddRange(found.Where(f => !removed.Contains(f)));
+        }
+
+        var clean = kept.Count switch
+        {
+            0 => "",
+            1 => kept[0],
+            _ => string.Join(", ", kept[..^1].Select((p, i) => i == 0 ? p : LowerFirst(p))) + " y " + LowerFirst(kept[^1]),
+        };
+        if (clean.Length > 0)
+            clean = char.ToUpper(clean[0], Spanish) + clean[1..];
+
+        // Si lo excluido iba mezclado con otra cosa y no se ha podido separar, no se toca el pedido.
+        return FindExcluded(clean).Count == 0 ? new(clean, removed, true) : new(text, FindExcluded(text), false);
+    }
+
+    static readonly CultureInfo Spanish = CultureInfo.GetCultureInfo("es-ES");
+
+    static string LowerFirst(string s) =>
+        s.Length > 1 && char.IsUpper(s[0]) && !char.IsUpper(s[1]) ? char.ToLower(s[0], Spanish) + s[1..] : s;
+
+    static readonly Dictionary<string, string> WithArticle = new()
+    {
+        ["tabaco"] = "el tabaco",
+        ["lotería y apuestas"] = "la lotería y las apuestas",
+        ["bombonas de butano"] = "las bombonas de butano",
+        ["medicamentos con receta"] = "los medicamentos con receta",
+        ["recados que no son compras"] = "los recados que no son compras",
+    };
+
+    /// <summary>«He quitado el tabaco del pedido: se vende en estancos y no forma parte de la compra habitual.»</summary>
+    public static string ExplainRemoved(IReadOnlyList<Exclusion> removed)
+    {
+        string Name(Exclusion e) => WithArticle.GetValueOrDefault(e.Categoria, e.Categoria);
+        return removed.Count switch
+        {
+            0 => "",
+            1 => $"He quitado {Name(removed[0])} del pedido: {removed[0].Motivo}.",
+            _ => $"He quitado del pedido {string.Join(", ", removed.Select(Name).ToArray()[..^1])} y {Name(removed[^1])}, " +
+                 "porque GoMad no puede llevarlos.",
+        };
+    }
+
+    /// <summary>Frase para la persona: «No podemos llevar tabaco: se vende en estancos… Quítalo del pedido.».</summary>
+    public static string Explain(IReadOnlyList<Exclusion> excluded, bool askToRemove = true) => excluded.Count switch
     {
         0 => "",
-        1 => $"No podemos llevar {excluded[0].Categoria}: {excluded[0].Motivo}. Quítalo del pedido.",
+        1 => $"No podemos llevar {excluded[0].Categoria}: {excluded[0].Motivo}." + (askToRemove ? " Quítalo del pedido." : ""),
         _ => "No podemos llevar " + string.Join(", ", excluded.Select(e => e.Categoria).ToArray()[..^1]) + " ni "
-             + excluded[^1].Categoria + ". Quítalos del pedido.",
+             + excluded[^1].Categoria + "." + (askToRemove ? " Quítalos del pedido." : ""),
     };
 }
 

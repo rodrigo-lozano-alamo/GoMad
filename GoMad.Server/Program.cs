@@ -225,10 +225,15 @@ orders.MapPost("", async (NewOrder body, IOrderStore store, VolunteerDirectory d
     if (directory.MunicipalityFor(body.PostalCode!) is null)
         return Problem(422, "zona", "GoMad todavía no está disponible en tu municipio. Revisa que el código postal sea correcto.");
 
-    // Productos que no se pueden pedir (pregunta 4.1).
-    var excluded = ProductRules.FindExcluded(body.Text);
-    if (excluded.Count > 0)
-        return Problem(422, "excluidos", ProductRules.Explain(excluded) + " Después vuelve a enviarlo.", excluded);
+    // Productos que no se pueden pedir (pregunta 4.1): se quitan del pedido y se avisa. Solo se rechaza si no queda
+    // nada que llevar o si no se puede separar lo excluido del resto.
+    var clean = ProductRules.RemoveExcluded(body.Text);
+    if (!clean.Complete || clean.Text.Length == 0)
+        return Problem(422, "excluidos", clean.Text.Length == 0 && clean.Complete
+            ? ProductRules.Explain(clean.Removed, askToRemove: false) + " Tu pedido no tiene nada más, así que no se ha enviado."
+            : ProductRules.Explain(clean.Removed) + " Después vuelve a enviarlo.", clean.Removed);
+    if (clean.Removed.Count > 0)
+        body = body with { Text = clean.Text };
 
     var now = clock.GetUtcNow().UtcDateTime;
     var order = body.ToOrder(now);
@@ -239,6 +244,8 @@ orders.MapPost("", async (NewOrder body, IOrderStore store, VolunteerDirectory d
         saved.Id,
         Estado = saved.Status,
         MensajeEntrega = directory.HoursFor(saved.PostalCode).DeliveryMessage(now),
+        Texto = saved.Text, // El pedido tal y como lo verá el voluntario (sin lo que se haya quitado).
+        Aviso = clean.Removed.Count > 0 ? ProductRules.ExplainRemoved(clean.Removed) : null,
     };
     return created ? Results.Created($"/pedidos/{saved.Id}", response) : Results.Ok(response);
 })

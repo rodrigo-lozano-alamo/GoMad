@@ -110,7 +110,8 @@ public partial class VolunteerPage : ContentPage
         SummaryLabel.IsVisible = true;
         SummaryLabel.Text = summary.Entregados == 0
             ? "Todavía no has entregado ningún pedido."
-            : $"Has entregado {summary.Entregados} {(summary.Entregados == 1 ? "pedido" : "pedidos")} · unas {summary.Horas:0.#} horas de voluntariado.";
+            : $"Has entregado {summary.Entregados} {(summary.Entregados == 1 ? "pedido" : "pedidos")} · "
+              + (summary.Horas < 0.5 ? "menos de media hora de voluntariado." : $"unas {summary.Horas:0.#} horas de voluntariado.");
     }
 
     // ───────────── «Lo llevo yo» y «Ya no puedo llevarlo» ─────────────

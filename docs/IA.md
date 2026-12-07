@@ -22,8 +22,9 @@ Qué hace la app (MAUI y web) con la respuesta:
   y confirmarlo: la IA **nunca envía nada sola**.
 - **no_es_pedido**: no añade nada y le dice con calma que no se ha enviado nada.
 - **dudoso**: añade el texto y le pide que lo revise.
-- **Con `excluidos`**: le explica en voz alta qué no se puede llevar y que lo quite. Aunque no lo quite, el servidor
-  rechaza el pedido al enviarlo (422) con la misma explicación.
+- **Con `excluidos`**: el servidor ya lo ha quitado de `textoCorregido` y de `productos`, y `respuesta` avisa: «He
+  entendido: pan y leche. He quitado el tabaco del pedido: …». Si se escribe a mano, `POST /pedidos` también lo quita
+  y lo dice en `aviso`. Solo se rechaza (422) si no queda nada más que llevar.
 - **Sin servidor o sin respuesta**: hace lo mismo que antes, añade lo oído y la persona lo revisa.
 
 ## Los dos motores

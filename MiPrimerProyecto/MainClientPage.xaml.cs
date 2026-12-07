@@ -316,8 +316,9 @@ public partial class MainClientPage : ContentPage
 
         if (result is { HasExclusions: true })
         {
-            // Pide algo que GoMad no puede llevar (tabaco, lotería, butano, medicamentos con receta…): se le explica.
-            StatusLabel.Text = "⚠ " + (result.Respuesta ?? "Hay algo en tu pedido que no podemos llevar. Quítalo antes de enviarlo.");
+            // Pedía algo que GoMad no puede llevar (tabaco, lotería, butano, medicamentos con receta…): el servidor ya lo
+            // ha quitado del texto y aquí se le explica.
+            StatusLabel.Text = "⚠ " + (result.Respuesta ?? "He quitado de tu pedido algo que no podemos llevar. Revísalo y toca «Enviar pedido».");
             if (speakResult)
                 _ = Speaker.SpeakAsync(StatusLabel.Text.TrimStart('⚠', ' '));
             return;
@@ -488,8 +489,10 @@ public partial class MainClientPage : ContentPage
         else
         {
             title = "¡Pedido enviado!";
-            message = (outcome.Message ?? "Un voluntario lo recogerá en cuanto pueda.")
-                + $" Te lo llevará a {profile.Street}. Aquí te avisaremos cuando un voluntario lo coja.";
+            // Si el pedido llevaba algo que no se puede llevar (tabaco, lotería…), el servidor lo ha quitado y lo dice.
+            message = (outcome.Notice is { } notice ? notice + " " : "")
+                + (outcome.Message ?? "Un voluntario lo recogerá en cuanto pueda.")
+                + $" Te lo llevará a {profile.AddressDisplay}. Aquí te avisaremos cuando un voluntario lo coja.";
         }
 
         Vibrate();

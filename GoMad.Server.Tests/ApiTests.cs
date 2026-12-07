@@ -61,11 +61,18 @@ public sealed class ApiTests : IClassFixture<ApiTests.Server>
         var key = "clave-secreta-del-telefono-" + Guid.NewGuid().ToString("N");
         person.DefaultRequestHeaders.Add("X-Client-Key", key);
 
-        // Zona no servida y producto excluido: se rechazan con un mensaje para la persona.
+        // Zona no servida: se rechaza con un mensaje para la persona.
         var outside = await person.PostAsJsonAsync("/pedidos", Order(Guid.NewGuid(), "pan", "28400", key));
         Assert.Equal(HttpStatusCode.UnprocessableEntity, outside.StatusCode);
+
+        // Producto excluido: se quita del pedido y se avisa. Si no queda nada que llevar, se rechaza.
         var tobacco = await person.PostAsJsonAsync("/pedidos", Order(Guid.NewGuid(), "pan y tabaco", "28260", key));
-        Assert.Equal(HttpStatusCode.UnprocessableEntity, tobacco.StatusCode);
+        Assert.Equal(HttpStatusCode.Created, tobacco.StatusCode);
+        var tobaccoBody = await tobacco.Content.ReadAsStringAsync();
+        Assert.Contains("\"texto\":\"Pan\"", tobaccoBody);
+        Assert.Contains("He quitado el tabaco", tobaccoBody);
+        var onlyTobacco = await person.PostAsJsonAsync("/pedidos", Order(Guid.NewGuid(), "un paquete de tabaco", "28260", key));
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, onlyTobacco.StatusCode);
 
         var id = Guid.NewGuid();
         var created = await person.PostAsJsonAsync("/pedidos", Order(id, "pan, leche y una botella de vino", "28420", key));
@@ -109,8 +116,8 @@ public sealed class ApiTests : IClassFixture<ApiTests.Server>
         status = await person.PostAsJsonAsync("/pedidos/estado", new { ids = new[] { id } });
         Assert.Equal("entregado", (await status.Content.ReadFromJsonAsync<JsonElement>())[0].GetProperty("estado").GetString());
 
-        // «Borrar mis datos» borra todos sus pedidos con la clave del teléfono.
+        // «Borrar mis datos» borra todos sus pedidos con la clave del teléfono (el de vino y el de «pan y tabaco»).
         var deleted = await person.PostAsJsonAsync("/pedidos/borrar", new { ids = Array.Empty<Guid>() });
-        Assert.Equal(1, (await deleted.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("borrados").GetInt32());
+        Assert.Equal(2, (await deleted.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("borrados").GetInt32());
     }
 }

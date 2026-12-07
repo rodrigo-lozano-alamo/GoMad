@@ -25,14 +25,12 @@ public partial class SetupPage : ContentPage
         PostalCodeEntry.Text = profile.PostalCode;
         StreetEntry.Text = profile.Street;
         FloorEntry.Text = profile.Floor;
-        DirectionsEntry.Text = profile.Directions;
 
         NameEntry.Completed += (_, _) => PhoneEntry.Focus();
         PhoneEntry.Completed += (_, _) => PostalCodeEntry.Focus();
         PostalCodeEntry.Completed += (_, _) => StreetEntry.Focus();
         StreetEntry.Completed += (_, _) => FloorEntry.Focus();
-        FloorEntry.Completed += (_, _) => DirectionsEntry.Focus();
-        DirectionsEntry.Completed += (_, _) => OnContinueClicked(ContinueButton, EventArgs.Empty);
+        FloorEntry.Completed += (_, _) => OnContinueClicked(ContinueButton, EventArgs.Empty);
         HelpButton.IsVisible = AppConfig.HasHelpPhone;
 
         if (isEditing)
@@ -166,7 +164,6 @@ public partial class SetupPage : ContentPage
             StreetEntry.Text ?? string.Empty)
         {
             Floor = FloorEntry.Text ?? string.Empty,
-            Directions = DirectionsEntry.Text ?? string.Empty,
         }.Normalized();
 
         if (profile.Validate() is { } problem)
@@ -230,7 +227,6 @@ public partial class SetupPage : ContentPage
         ProfileField.Phone => PhoneEntry,
         ProfileField.PostalCode => PostalCodeEntry,
         ProfileField.Floor => FloorEntry,
-        ProfileField.Directions => DirectionsEntry,
         _ => StreetEntry,
     };
 

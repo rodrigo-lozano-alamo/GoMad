@@ -13,9 +13,9 @@ namespace GoMad.Server;
 // Todo se configura en appsettings.json (o appsettings.Development.json):
 //
 //   "Municipios": {
-//     "43817": { "Nombre": "Galapagar", "CodigosPostales": [ "28260", "28420" ],
+//     "80634": { "Nombre": "Galapagar", "CodigosPostales": [ "28260", "28420" ],
 //                "TelefonoCoordinador": "", "Horario": { "Dias": [ "lunes", …, "sábado" ], "Apertura": "09:00", "Cierre": "20:00" } },
-//     "59027": { "Nombre": "Madrid",    "CodigosPostales": [ "280" ] }   ← "280" = todos los 280xx
+//     "12345": { "Nombre": "Otro",      "CodigosPostales": [ "280" ] }   ← "280" = todos los 280xx (prefijo)
 //   },
 //   "Voluntarios": [
 //     { "Usuario": "voluntariogomad1@gmail.com", "Nombre": "Lucía", "MayorDeEdad": true,

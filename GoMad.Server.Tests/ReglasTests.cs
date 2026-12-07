@@ -39,6 +39,29 @@ public class ProductRulesTests
         Assert.Equal(expected, ProductRules.ContainsAlcohol(text));
     }
 
+    [Theory]
+    [InlineData("Una barra de pan, un litro de leche, un paquete de pañuelos, tres cuartos de kilo de carne picada y 12 cajitas de cigarros",
+        "Una barra de pan, un litro de leche, un paquete de pañuelos y tres cuartos de kilo de carne picada")]
+    [InlineData("Pan y tabaco", "Pan")]
+    [InlineData("Una bombona de butano. Leche y huevos", "Leche y huevos")]
+    [InlineData("Un décimo de lotería, pan e ir al banco a sacar dinero", "Pan")]
+    [InlineData("Leche y galletas", "Leche y galletas")]
+    [InlineData("Un paquete de tabaco", "")]
+    public void Quita_lo_que_no_se_puede_pedir(string text, string expected)
+    {
+        var clean = ProductRules.RemoveExcluded(text);
+        Assert.True(clean.Complete);
+        Assert.Equal(expected, clean.Text);
+    }
+
+    [Fact]
+    public void Avisa_de_lo_que_ha_quitado()
+    {
+        var clean = ProductRules.RemoveExcluded("Pan, leche y 12 cajitas de cigarros");
+        Assert.Equal("He quitado el tabaco del pedido: se vende en estancos y no forma parte de la compra habitual.",
+            ProductRules.ExplainRemoved(clean.Removed));
+    }
+
     [Fact]
     public void Explica_varias_exclusiones_en_una_frase()
     {
