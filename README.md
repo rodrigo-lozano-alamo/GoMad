@@ -17,9 +17,17 @@ a casa la compra o las medicinas. Un **voluntario** recibe el pedido y lo entreg
 |---|---|
 | **Carga** (`LoadingPage`) | Muestra el logo y decide si abrir el registro o la pantalla principal. |
 | **Tus datos** (`SetupPage`) | Primera vez: nombre, teléfono, código postal, calle y aceptación de privacidad. Pide permiso para el micrófono. Abajo, **«Soy voluntario»** (solo aquí, antes de registrarse). También sirve para editar los datos («Mis datos»), ya sin privacidad ni acceso de voluntarios. |
-| **Principal** (`MainClientPage`) | Muestra la dirección de entrega. Micrófono con transcripción en directo, editor, «Escuchar», «Borrar», «Enviar pedido» (la confirmación muestra la dirección), «Mis pedidos anteriores» y «Llamar para pedir ayuda». |
+| **Principal** (`MainClientPage`) | Muestra la dirección de entrega. Micrófono con transcripción en directo, editor, «Escuchar», «Borrar», «Enviar pedido» (la confirmación muestra la dirección), «Mis pedidos anteriores» y «Llamar para pedir ayuda». Al terminar de hablar, el servidor **interpreta** lo dicho (ver abajo). |
 | **Mis pedidos** (`MyOrdersPage`) | Historial de este teléfono con el estado de cada pedido y «Pedir lo mismo otra vez». |
-| **Voluntarios** (`VolunteerPage`) | Pedidos pendientes con nombre, dirección y hora. «Cómo llegar» (abre el mapa), «Llamar» y «Marcar como entregado». |
+| **Acceso de voluntarios** (`VolunteerLoginPage`) | Usuario, contraseña y código del municipio. La sesión (12 h) se guarda cifrada en el teléfono. |
+| **Voluntarios** (`VolunteerPage`) | Pedidos pendientes de su municipio con nombre, dirección y hora. «Cómo llegar» (abre el mapa), «Llamar», «Marcar como entregado» y «Cerrar sesión». |
+
+### Interpretación del pedido (IA)
+
+Cuando la persona termina de hablar, el servidor decide si de verdad quería pedir algo o ha pulsado el botón sin
+querer («ay, me he equivocado», «nada», un saludo), separa los productos y prepara la frase que se le lee en voz
+alta. Hoy lo hace con **reglas sencillas y gratis**; con la clave de la API de Claude se activa la **IA** sin tocar
+código. La persona siempre revisa y confirma antes de enviar. Detalles: [docs/IA.md](docs/IA.md).
 
 ### Pedidos sin internet
 
@@ -93,12 +101,17 @@ Se guarda en `datos/contactos.json`. Las claves de cada persona y de cada solici
 
 ```
 GoMad.sln
+firebase.json, firestore.rules    Configuración de Firebase (emulador y reglas: ningún cliente accede directamente)
+docs/                             IA.md · NUBE.md (Firebase/Cloud Run) · PUBLICACION.md (Google Play y App Store)
 imagenes/                         Logo original
 GoMad.Server/                     Servidor de pedidos (ASP.NET Core, API mínima)
-├── Program.cs                    Endpoints, inicio de sesión de voluntarios, límite de peticiones
+├── Program.cs                    Endpoints, elección de almacenamiento e IA, límite de peticiones
+├── Dockerfile                    Imagen para la nube (Cloud Run…)
 ├── Volunteers.cs                 Cuentas de voluntario, municipios y sesiones
+├── Contacts.cs                   Contactos de emergencia (modelos) e identificador GoMad
 ├── Order.cs                      Modelo y validación
-└── OrderStore.cs                 Almacenamiento en datos/pedidos.json
+├── Ia/                           Interpretación de pedidos: reglas (hoy) y Claude (con clave de API)
+└── Almacenamiento/               Interfaces + ficheros JSON (hoy) o Firestore (nube) + migración
 MiPrimerProyecto/                 App MAUI (namespace GoMad)
 ├── AppConfig.cs                  ⚙ Ajustes: teléfono de ayuda, URL del servidor, idioma, país
 ├── App.xaml(.cs)                 Arranque, tema claro, reenvío de pendientes al volver internet
@@ -116,6 +129,7 @@ MiPrimerProyecto/                 App MAUI (namespace GoMad)
 
 | Método | Ruta | Quién | Qué hace |
 |---|---|---|---|
+| `POST` | `/pedidos/interpretar` | App de la persona | `{"texto"}` → `{"tipo": "pedido"|"no_es_pedido"|"dudoso", "productos", "textoCorregido", "respuesta", "motor"}`. No guarda nada. |
 | `POST` | `/pedidos` | App de la persona | Crea un pedido (201). Si ya existía ese `id`, 200 sin duplicar. Datos inválidos: 400. |
 | `GET` | `/pedidos` | Voluntarios 🔑 | Pedidos pendientes **de su municipio**, del más nuevo al más antiguo. `?todos=true` incluye los entregados. |
 | `PATCH` | `/pedidos/{id}` | Voluntarios 🔑 | `{"delivered": true}` marca como entregado (`false` lo deshace). 404 si no existe o es de otro municipio. |
@@ -124,7 +138,8 @@ MiPrimerProyecto/                 App MAUI (namespace GoMad)
 | `GET` | `/zonas/{cp}` | Registro | `{"servida": true|false, "municipio"}`: si hay voluntarios en ese código postal. |
 
 🔑 = cabecera `Authorization: Bearer <token>` con el token del inicio de sesión; si no vale, 401.
-Límite por IP: 10 pedidos/minuto, 5 inicios de sesión/minuto y 60 peticiones de voluntario/minuto (después, 429).
+Límite por IP: 10 pedidos/minuto, 20 interpretaciones/minuto, 5 inicios de sesión/minuto y 60 peticiones de
+voluntario/minuto (después, 429).
 
 ```json
 {
@@ -142,7 +157,10 @@ Configuración (`appsettings.json` o variables de entorno):
 |---|---|
 | `Municipios` | Código de municipio (5 cifras al azar) → `Nombre` y `CodigosPostales` (una entrada de menos de 5 cifras vale como prefijo). |
 | `Voluntarios` | Lista de `Usuario`, `Contrasena` (hash) y `Municipios` en los que reparte. |
-| `DataDirectory` | Carpeta donde se guarda `pedidos.json`. Por defecto `GoMad.Server/datos`. |
+| `DataDirectory` | Carpeta de `pedidos.json` y `contactos.json` (almacenamiento `Json`). Por defecto `GoMad.Server/datos`. |
+| `Almacenamiento` | `Proveedor`: `Json` (por defecto) o `Firestore` (+ `Firestore:ProyectoId`). Ver [docs/NUBE.md](docs/NUBE.md). |
+| `IA` | `Proveedor`: `Reglas` (por defecto) o `Claude` (+ `Modelo`). La clave va en la variable de entorno `IA__ClaveApi`, nunca en el fichero. Ver [docs/IA.md](docs/IA.md). |
+| `Proxy:ConfiarEnProxyDeLaNube` | `true` en Cloud Run y similares, para que el límite de peticiones sea por persona. |
 
 ## Compilar y ejecutar
 
@@ -152,7 +170,7 @@ Requisitos: .NET SDK 10 y los workloads de MAUI (`dotnet workload install maui-a
 # 1. Servidor (http://localhost:8080)
 dotnet run --project GoMad.Server
 
-# 2. App, apuntando al servidor: en AppConfig.cs pon OrdersApiUrl =
+# 2. App, apuntando al servidor: en AppConfig.cs pon DevelopmentApiUrl =
 #      "https://<tu-tunel>/pedidos"      (túnel, ver abajo)
 #      "http://localhost:8080/pedidos"   (Windows)
 #      "http://10.0.2.2:8080/pedidos"    (emulador de Android)
@@ -160,8 +178,9 @@ dotnet build MiPrimerProyecto -f net10.0-windows10.0.19041.0
 dotnet build MiPrimerProyecto -f net10.0-android -t:Run
 ```
 
-Con `OrdersApiUrl` vacío la app funciona en **modo de prueba**: los pedidos se quedan en el propio teléfono y la
-pantalla de voluntarios muestra los de ese teléfono, sin código.
+Con la URL vacía la app funciona en **modo de prueba**: los pedidos se quedan en el propio teléfono y la
+pantalla de voluntarios muestra los de ese teléfono, sin iniciar sesión. Las compilaciones Release (las de las
+tiendas) usan `ProductionApiUrl`.
 
 ### Exponer el servidor con un túnel (puerto 8080)
 
@@ -169,7 +188,7 @@ pantalla de voluntarios muestra los de ese teléfono, sin código.
 2. En la extensión del túnel, reenvía el **puerto 8080**. Para que el móvil entre sin iniciar sesión, pon la
    visibilidad del puerto en **Public**.
 3. Abre en el navegador la URL HTTPS que te da: debe responder «GoMad: servidor de pedidos funcionando.»
-4. Pon esa URL terminada en `/pedidos` en `AppConfig.OrdersApiUrl` y recompila la app. Al ser HTTPS, funciona
+4. Pon esa URL terminada en `/pedidos` en `AppConfig.DevelopmentApiUrl` y recompila la app. Al ser HTTPS, funciona
    en un móvil de verdad sin tocar `network_security_config.xml`.
 
 La app ya envía `X-Tunnel-Skip-AntiPhishing-Page` (salta la página de aviso de los túneles de VS Code) y el
@@ -190,15 +209,15 @@ necesita los servicios de voz de Google; en el emulador puede no estar disponibl
 
 ## Pendiente antes de publicar
 
-- [ ] **Publicar el servidor** con HTTPS (Azure App Service, un VPS con Caddy/nginx…), poner su URL en
-      `OrdersApiUrl` y dar de alta voluntarios con contraseñas propias en `appsettings.json`. Hacer copias de seguridad de `datos/pedidos.json`.
+La lista completa (cuentas, firma, privacidad, ficha de la tienda) está en [docs/PUBLICACION.md](docs/PUBLICACION.md).
+Lo principal:
+
+- [ ] **Servidor en la nube** con HTTPS y Firestore ([docs/NUBE.md](docs/NUBE.md)), su URL en
+      `ProductionApiUrl` y voluntarios reales con contraseñas propias.
 - [ ] **Teléfono de ayuda real** en `HelpPhoneNumber`.
-- [ ] **Identificador de la app**: `ApplicationId` en el `.csproj` sigue siendo `com.companyname.miprimerproyecto`.
-      Cambiarlo antes de la primera publicación (después ya no se puede sin perder las instalaciones).
-- [ ] **Texto legal de privacidad (RGPD)**: la casilla de aceptación existe, pero falta la política completa
-      (responsable, finalidad, plazo de conservación, derechos) revisada por alguien que sepa de protección de datos.
-- [ ] **App MAUI**: su pantalla de voluntarios sigue usando el código único antiguo (`X-Volunteer-Key`), que el
-      servidor ya no acepta. Hay que cambiarla al inicio de sesión con usuario, contraseña y municipio.
+- [ ] **Texto legal de privacidad (RGPD)** publicado en una URL: la casilla de aceptación existe, pero falta la
+      política completa, revisada por alguien que sepa de protección de datos.
+- [ ] **«Borrar mis datos»** en la app (lo exige Google Play).
 - [ ] **Método de pago**: la opción del menú solo muestra «en desarrollo».
 - [ ] **Asignación de pedidos**: dos voluntarios pueden ir a por el mismo pedido. Un estado «Lo llevo yo»
       evitaría viajes dobles.
