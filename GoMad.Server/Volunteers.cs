@@ -131,7 +131,13 @@ public sealed class VolunteerDirectory
         var session = await sessions.FindAsync(key);
         if (session is null)
             return null;
-        if (session.ExpiresAt > DateTime.UtcNow)
+        // Si se ha dado de baja al voluntario (o se le ha quitado ese municipio), su sesión deja de valer al momento,
+        // aunque no haya caducado y aunque esté guardada en Firestore.
+        var account = accounts.FirstOrDefault(a => string.Equals(a.Usuario, session.Usuario, StringComparison.OrdinalIgnoreCase));
+        bool stillAllowed = account is not null
+            && account.Municipios.Contains(session.MunicipalityCode, StringComparer.OrdinalIgnoreCase)
+            && municipalities.ContainsKey(session.MunicipalityCode);
+        if (stillAllowed && session.ExpiresAt > DateTime.UtcNow)
             return session;
         await sessions.RemoveAsync(key);
         return null;

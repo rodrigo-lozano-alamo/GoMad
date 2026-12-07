@@ -34,6 +34,22 @@ public sealed class JsonContactStore(string filePath, ILogger<JsonContactStore> 
         return (true, (id, token));
     });
 
+    public Task<string> DeleteBeneficiaryAsync(string beneficiaryId, string token) => WithDataAsync(data =>
+    {
+        var b = data.Beneficiaries.FirstOrDefault(x => x.Id == beneficiaryId);
+        if (b is null || !Matches(token, b.TokenHash))
+            return (false, "unauthorized");
+        data.Beneficiaries.Remove(b);
+        data.Requests.RemoveAll(r => r.BeneficiaryId == beneficiaryId);
+        return (true, "ok");
+    });
+
+    public Task<int> DeleteRejectedBeforeAsync(DateTime createdBefore) => WithDataAsync(data =>
+    {
+        var removed = data.Requests.RemoveAll(r => r.Status == ContactStatus.Rejected && r.CreatedAt < createdBefore);
+        return (removed > 0, removed);
+    });
+
     /// <summary>Contactos de la persona (pendientes y aceptados). Null si la clave no es correcta.</summary>
     public Task<List<ContactView>?> GetContactsAsync(string beneficiaryId, string token) => WithDataAsync(data =>
     {

@@ -240,3 +240,10 @@ dialog::backdrop { background: rgba(0, 0, 0, .45); }
 .back { align-self: flex-start; width: auto; min-width: 160px; }
 
 .dev-icon { font-size: 4rem; line-height: 1; }
+
+/* ───── Borrar mis datos y enlaces legales ───── */
+.btn-danger-outline { background: var(--surface); color: var(--danger); border-color: var(--danger); margin-top: 28px; }
+.btn-danger-outline:hover:not(:disabled) { background: #FBEAE9; }
+.check a { color: var(--primary); font-weight: 600; }
+.legal-footer { max-width: 640px; margin: 8px auto 32px; padding: 0 20px; text-align: center; font-size: 18px; color: var(--text-2); }
+.legal-footer a { color: var(--primary); }

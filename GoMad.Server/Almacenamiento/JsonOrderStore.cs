@@ -86,6 +86,37 @@ public sealed class JsonOrderStore(string filePath, ILogger<JsonOrderStore> logg
         }
     }
 
+    public Task<int> DeleteExpiredAsync(DateTime deliveredBefore, DateTime pendingCreatedBefore) =>
+        RemoveWhereAsync(o => o.Delivered
+            ? (o.DeliveredAt ?? o.CreatedAt) < deliveredBefore
+            : o.CreatedAt < pendingCreatedBefore);
+
+    public Task<int> DeleteByBeneficiaryAsync(string beneficiaryId) =>
+        RemoveWhereAsync(o => o.BeneficiaryId == beneficiaryId);
+
+    public Task<int> DeleteByIdsAsync(IReadOnlyCollection<Guid> ids)
+    {
+        var set = ids.ToHashSet();
+        return RemoveWhereAsync(o => set.Contains(o.Id));
+    }
+
+    async Task<int> RemoveWhereAsync(Predicate<Order> match)
+    {
+        await gate.WaitAsync();
+        try
+        {
+            var orders = await LoadAsync();
+            var removed = orders.RemoveAll(match);
+            if (removed > 0)
+                await SaveAsync(orders);
+            return removed;
+        }
+        finally
+        {
+            gate.Release();
+        }
+    }
+
     /// <summary>Lee un fichero de pedidos sin modificarlo (para migrar los datos a la nube).</summary>
     public static async Task<List<Order>> ReadFileAsync(string path)
     {

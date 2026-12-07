@@ -34,6 +34,16 @@ public static class AppConfig
     public const string OrdersApiUrl = ProductionApiUrl;
 #endif
 
+    /// <summary>
+    /// Política de privacidad (la sirve el propio servidor: GoMad.Server/wwwroot/privacidad.html).
+    /// Null en modo de prueba sin servidor.
+    /// </summary>
+    public static string? PrivacyPolicyUrl =>
+        string.IsNullOrWhiteSpace(OrdersApiUrl) ? null
+        : OrdersApiUrl.TrimEnd('/') is var u && u.EndsWith("/pedidos", StringComparison.OrdinalIgnoreCase)
+            ? u[..^"/pedidos".Length] + "/privacidad.html"
+            : u + "/privacidad.html";
+
     /// <summary>Idioma usado para reconocer la voz y para leer en voz alta.</summary>
     public const string SpeechCulture = "es-ES";
 

@@ -20,6 +20,18 @@ public interface IOrderStore
 
     /// <summary>Cambia el estado de entrega. Devuelve el pedido actualizado o null si no existe.</summary>
     Task<Order?> SetDeliveredAsync(Guid id, bool delivered);
+
+    /// <summary>
+    /// Plazo de conservación (RGPD): borra los pedidos entregados antes de <paramref name="deliveredBefore"/> y los
+    /// que nadie entregó creados antes de <paramref name="pendingCreatedBefore"/>. Devuelve cuántos ha borrado.
+    /// </summary>
+    Task<int> DeleteExpiredAsync(DateTime deliveredBefore, DateTime pendingCreatedBefore);
+
+    /// <summary>Borra todos los pedidos de una persona (derecho de supresión). Devuelve cuántos ha borrado.</summary>
+    Task<int> DeleteByBeneficiaryAsync(string beneficiaryId);
+
+    /// <summary>Borra estos pedidos (los que el dispositivo de la persona tiene en su historial). Devuelve cuántos.</summary>
+    Task<int> DeleteByIdsAsync(IReadOnlyCollection<Guid> ids);
 }
 
 public interface IContactStore
@@ -41,6 +53,15 @@ public interface IContactStore
 
     /// <summary>Contactos aceptados de varias personas a la vez (para la lista de los voluntarios).</summary>
     Task<Dictionary<string, List<ContactView>>> GetAcceptedAsync(IEnumerable<string> beneficiaryIds);
+
+    /// <summary>
+    /// Derecho de supresión: borra a la persona y todas sus solicitudes de contacto. "unauthorized" si la clave no
+    /// es correcta, "ok" si se ha borrado.
+    /// </summary>
+    Task<string> DeleteBeneficiaryAsync(string beneficiaryId, string token);
+
+    /// <summary>Plazo de conservación: borra las solicitudes rechazadas creadas antes de esa fecha. Devuelve cuántas.</summary>
+    Task<int> DeleteRejectedBeforeAsync(DateTime createdBefore);
 }
 
 /// <summary>

@@ -11,7 +11,8 @@ public static class HelpCall
     {
         bool call = await page.DisplayAlertAsync(
             "Llamar para pedir ayuda",
-            "Vamos a llamar a una persona de GoMad. ¿Quieres llamar ahora?",
+            "Vamos a llamar a una persona de GoMad. ¿Quieres llamar ahora?\n\n" +
+            "Si es una emergencia o te encuentras mal, llama al 112.",
             "Sí, llamar",
             "No");
         if (!call)

@@ -293,6 +293,56 @@ public static class OrderService
         return status;
     }
 
+    /// <summary>
+    /// «Borrar mis datos»: borra del servidor los pedidos de este teléfono (POST /pedidos/borrar) y después todo lo
+    /// guardado en el teléfono (perfil, historial, sesión de voluntario). Devuelve false si no ha podido hablar con el
+    /// servidor; en ese caso no borra nada.
+    /// </summary>
+    public static async Task<bool> DeleteMyDataAsync()
+    {
+        var ids = (await GetLocalAsync()).Select(o => o.Id).ToList();
+        if (HasServer && ids.Count > 0)
+        {
+            try
+            {
+                using var response = await Http.PostAsJsonAsync($"{ServerUrl}/borrar", new DeleteOrdersRequest(ids),
+                    OrderJsonContext.Default.DeleteOrdersRequest);
+                if (!response.IsSuccessStatusCode)
+                    return false;
+            }
+            catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException)
+            {
+                Debug.WriteLine($"[OrderService] No se pudieron borrar los pedidos del servidor: {ex.Message}");
+                return false;
+            }
+        }
+
+        await FileLock.WaitAsync();
+        try
+        {
+            if (File.Exists(FilePath))
+                File.Delete(FilePath);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            Debug.WriteLine($"[OrderService] No se pudo borrar el historial: {ex.Message}");
+        }
+        finally
+        {
+            FileLock.Release();
+        }
+
+        Preferences.Default.Clear();
+        try
+        {
+            SecureStorage.Default.RemoveAll();
+        }
+        catch (Exception)
+        {
+        }
+        return true;
+    }
+
     /// <summary>Raíz de la API: OrdersApiUrl sin el "/pedidos" final ("https://api.gomad.es/pedidos" → "https://api.gomad.es").</summary>
     static string ApiBaseUrl => ServerUrl.EndsWith("/pedidos", StringComparison.OrdinalIgnoreCase) ? ServerUrl[..^"/pedidos".Length] : ServerUrl;
 
@@ -424,6 +474,8 @@ public sealed record LoginError(string? Error);
 /// <summary>Sesión de voluntario que devuelve el servidor (dura 12 horas).</summary>
 public sealed record VolunteerSession(string Token, string Usuario, string Municipio, string NombreMunicipio);
 
+public sealed record DeleteOrdersRequest(List<Guid> Ids);
+
 public sealed record InterpretRequest(string Texto);
 public sealed record OrderItem(string Producto, string? Cantidad);
 
@@ -447,6 +499,7 @@ public sealed record OrderInterpretation(string Tipo, List<OrderItem>? Productos
 [JsonSerializable(typeof(VolunteerLogin))]
 [JsonSerializable(typeof(LoginError))]
 [JsonSerializable(typeof(VolunteerSession))]
+[JsonSerializable(typeof(DeleteOrdersRequest))]
 [JsonSerializable(typeof(InterpretRequest))]
 [JsonSerializable(typeof(OrderInterpretation))]
 internal partial class OrderJsonContext : JsonSerializerContext;

@@ -307,9 +307,59 @@ function openSetup(editing) {
   $("setup-back").hidden = !editing; // En el primer registro no hay a dónde volver.
   $("setup-save").textContent = editing ? "Guardar cambios" : "Guardar y continuar";
   $("privacy-row").hidden = editing;
+  if (!editing) $("privacy").checked = false; // Después de «Borrar mis datos» hay que volver a aceptar.
+  $("setup-delete").hidden = !editing;
   $("setup-error").hidden = true;
   showView("setup");
 }
+
+// «Borrar mis datos» (derecho de supresión, RGPD art. 17): borra a la persona del servidor (su identificador
+// GoMad, sus contactos de emergencia y los pedidos ligados a él) y todo lo guardado en este navegador.
+$("setup-delete").addEventListener("click", async () => {
+  const sure = await ask({
+    title: "¿Borrar todos tus datos?",
+    message: "Se borrarán tu nombre, teléfono y dirección, tus pedidos y tus contactos de emergencia. "
+      + "Los pedidos que aún no se hayan entregado se cancelarán. No se puede deshacer.",
+    ok: "Sí, borrar todo",
+    cancel: "No",
+  });
+  if (!sure) return;
+
+  const failed = async () => ask({
+    title: "No se ha podido borrar",
+    message: "No hay conexión con GoMad. Inténtalo otra vez en un momento. Si sigue sin funcionar, "
+      + "pide el borrado desde «Borrar mis datos», abajo del todo en la página.",
+  });
+
+  // 1. Los pedidos del historial de este navegador (también los hechos antes de tener identificador GoMad).
+  const orderIds = readJson(KEYS.orders, []).map((o) => o.id).filter(Boolean);
+  if (orderIds.length) {
+    const response = await api(`${CONFIG.ordersApi}/borrar`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ ids: orderIds }),
+    });
+    if (!response?.ok) return failed();
+  }
+
+  // 2. Su identificador GoMad, sus contactos de emergencia y cualquier pedido ligado a él.
+  const me = readJson(KEYS.beneficiary, null);
+  if (me?.id && me?.token) {
+    const response = await api(`${CONFIG.contactsApi}/beneficiarios/${encodeURIComponent(me.id)}`, {
+      method: "DELETE",
+      headers: { "X-Beneficiary-Token": me.token },
+    });
+    // 401 = el servidor ya no lo tenía: también vale.
+    if (!response || (!response.ok && response.status !== 401)) return failed();
+  }
+
+  // 3. Todo lo guardado en este navegador.
+  for (const key of Object.values(KEYS)) localStorage.removeItem(key);
+  speaker.stop();
+  await ask({ title: "Datos borrados", message: "Hemos borrado todos tus datos de GoMad." });
+  updateMenu();
+  openSetup(false);
+});
 
 function setupError(message, fieldId) {
   const box = $("setup-error");

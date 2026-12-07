@@ -92,22 +92,29 @@
 
             <!-- Privacidad (solo la primera vez) -->
             <Border x:Name="PrivacyCard" Style="{StaticResource Card}">
-                <Grid ColumnDefinitions="Auto,*" ColumnSpacing="12">
-                    <CheckBox x:Name="PrivacyCheck"
-                              Color="{StaticResource Primary}"
-                              Scale="1.5"
-                              VerticalOptions="Center"
-                              CheckedChanged="OnPrivacyCheckedChanged"
-                              SemanticProperties.Description="Acepto que GoMad guarde mis datos para traerme los pedidos" />
-                    <Label Grid.Column="1"
-                           Text="Acepto que GoMad guarde mi nombre, teléfono y dirección para traerme los pedidos. Solo los verán los voluntarios de GoMad."
-                           VerticalOptions="Center"
-                           AutomationProperties.IsInAccessibleTree="False">
-                        <Label.GestureRecognizers>
-                            <TapGestureRecognizer Tapped="OnPrivacyLabelTapped" />
-                        </Label.GestureRecognizers>
-                    </Label>
-                </Grid>
+                <VerticalStackLayout Spacing="14">
+                    <Grid ColumnDefinitions="Auto,*" ColumnSpacing="12">
+                        <CheckBox x:Name="PrivacyCheck"
+                                  Color="{StaticResource Primary}"
+                                  Scale="1.5"
+                                  VerticalOptions="Center"
+                                  CheckedChanged="OnPrivacyCheckedChanged"
+                                  SemanticProperties.Description="Acepto la política de privacidad y que GoMad guarde mis datos y mis pedidos, que pueden incluir medicinas" />
+                        <Label Grid.Column="1"
+                               Text="He leído la política de privacidad y acepto que GoMad guarde mi nombre, teléfono y dirección, y lo que pida (que puede incluir medicinas), para traerme los pedidos. Solo lo verán los voluntarios de mi zona."
+                               VerticalOptions="Center"
+                               AutomationProperties.IsInAccessibleTree="False">
+                            <Label.GestureRecognizers>
+                                <TapGestureRecognizer Tapped="OnPrivacyLabelTapped" />
+                            </Label.GestureRecognizers>
+                        </Label>
+                    </Grid>
+                    <Button x:Name="PrivacyPolicyButton"
+                            Text="📄  Leer la política de privacidad"
+                            Style="{StaticResource SecondaryButton}"
+                            Clicked="OnPrivacyPolicyClicked"
+                            SemanticProperties.Hint="Abre la política de privacidad de GoMad en el navegador" />
+                </VerticalStackLayout>
             </Border>
 
             <Button x:Name="ContinueButton"
@@ -120,6 +127,22 @@
                     Clicked="OnHelpCallClicked"
                     SemanticProperties.Description="Llamar para pedir ayuda"
                     SemanticProperties.Hint="Llama por teléfono a una persona de GoMad" />
+
+            <!-- Solo en «Mis datos»: privacidad y derecho de supresión (RGPD) -->
+            <VerticalStackLayout x:Name="MyDataSection" Spacing="10" Margin="0,16,0,0" IsVisible="False">
+                <BoxView HeightRequest="1" />
+                <Button Text="📄  Política de privacidad"
+                        Style="{StaticResource SecondaryButton}"
+                        Clicked="OnPrivacyPolicyClicked"
+                        SemanticProperties.Hint="Abre la política de privacidad de GoMad en el navegador" />
+                <Button x:Name="DeleteDataButton"
+                        Text="🗑  Borrar mis datos"
+                        Style="{StaticResource SecondaryButton}"
+                        TextColor="{StaticResource Danger}"
+                        BorderColor="{StaticResource Danger}"
+                        Clicked="OnDeleteDataClicked"
+                        SemanticProperties.Hint="Borra tu nombre, teléfono, dirección y tus pedidos de este teléfono y de GoMad" />
+            </VerticalStackLayout>
 
             <!-- Acceso de voluntarios: solo antes de registrarse como usuario -->
             <VerticalStackLayout x:Name="VolunteerSection" Spacing="10" Margin="0,16,0,0">

@@ -103,6 +103,47 @@ public sealed class FirestoreOrderStore(FirestoreDb db) : IOrderStore
         return await GetAsync(id);
     }
 
+    public async Task<int> DeleteExpiredAsync(DateTime deliveredBefore, DateTime pendingCreatedBefore)
+    {
+        var expired = (await Orders.GetSnapshotAsync()).Documents
+            .Select(FromDocument)
+            .Where(o => o.Delivered ? (o.DeliveredAt ?? o.CreatedAt) < deliveredBefore : o.CreatedAt < pendingCreatedBefore)
+            .Select(o => o.Id);
+        return await DeleteAllAsync(expired);
+    }
+
+    public async Task<int> DeleteByBeneficiaryAsync(string beneficiaryId)
+    {
+        var snapshot = await Orders.WhereEqualTo("beneficiaryId", beneficiaryId).GetSnapshotAsync();
+        return await DeleteAllAsync(snapshot.Documents.Select(d => Guid.Parse(d.Id)));
+    }
+
+    public async Task<int> DeleteByIdsAsync(IReadOnlyCollection<Guid> ids)
+    {
+        // Solo se cuentan los que existían (borrar uno que no existe no da error en Firestore).
+        int existing = 0;
+        foreach (var id in ids)
+            if ((await Orders.Document(id.ToString()).GetSnapshotAsync()).Exists)
+                existing++;
+        await DeleteAllAsync(ids);
+        return existing;
+    }
+
+    async Task<int> DeleteAllAsync(IEnumerable<Guid> ids)
+    {
+        int count = 0;
+        // Firestore admite hasta 500 operaciones por lote.
+        foreach (var chunk in ids.Chunk(400))
+        {
+            var batch = db.StartBatch();
+            foreach (var id in chunk)
+                batch.Delete(Orders.Document(id.ToString()));
+            await batch.CommitAsync();
+            count += chunk.Length;
+        }
+        return count;
+    }
+
     /// <summary>Copia un pedido tal cual (con su estado de entrega). Solo para migrar desde los ficheros JSON.</summary>
     public Task ImportAsync(Order order) => Orders.Document(order.Id.ToString()).SetAsync(ToDocument(order));
 
@@ -237,6 +278,33 @@ public sealed class FirestoreContactStore(FirestoreDb db) : IContactStore
             }
         }
         return result;
+    }
+
+    public async Task<string> DeleteBeneficiaryAsync(string beneficiaryId, string token)
+    {
+        if (await GetAuthorizedBeneficiaryAsync(beneficiaryId, token) is null)
+            return "unauthorized";
+        var requests = await Requests.WhereEqualTo("beneficiaryId", beneficiaryId).GetSnapshotAsync();
+        var batch = db.StartBatch();
+        foreach (var r in requests.Documents)
+            batch.Delete(r.Reference);
+        batch.Delete(Beneficiaries.Document(beneficiaryId));
+        await batch.CommitAsync();
+        return "ok";
+    }
+
+    public async Task<int> DeleteRejectedBeforeAsync(DateTime createdBefore)
+    {
+        var rejected = await Requests.WhereEqualTo("status", ContactStatus.Rejected).GetSnapshotAsync();
+        var old = rejected.Documents.Where(d => d.GetValue<DateTime>("createdAt") < createdBefore).ToList();
+        foreach (var chunk in old.Chunk(400))
+        {
+            var batch = db.StartBatch();
+            foreach (var d in chunk)
+                batch.Delete(d.Reference);
+            await batch.CommitAsync();
+        }
+        return old.Count;
     }
 
     /// <summary>Copia todos los contactos tal cual. Solo para migrar desde los ficheros JSON.</summary>

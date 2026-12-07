@@ -64,13 +64,18 @@
 
       <label id="privacy-row" class="check">
         <input id="privacy" type="checkbox">
-        <span>Acepto que GoMad guarde mi nombre, teléfono y dirección para traerme los pedidos. Solo los verán los voluntarios de GoMad.</span>
+        <span>He leído la <a href="privacidad.html" target="_blank" rel="noopener">política de privacidad</a> y acepto
+          que GoMad guarde mi nombre, teléfono y dirección, y lo que pida (que puede incluir medicinas), para traerme
+          los pedidos. Solo lo verán los voluntarios de mi zona.</span>
       </label>
 
       <p id="setup-error" class="error" role="alert" hidden></p>
 
       <button id="setup-save" type="submit" class="btn btn-primary">Guardar y continuar</button>
     </form>
+
+    <!-- Solo en «Mis datos». Derecho de supresión (RGPD): borra todo lo de esta persona. -->
+    <button type="button" id="setup-delete" class="btn btn-danger-outline" hidden>🗑  Borrar mis datos</button>
 
     <button type="button" class="btn btn-help" data-action="help">📞  Llamar para pedir ayuda</button>
   </section>
@@ -258,6 +263,11 @@
   </section>
 
 </main>
+
+<footer class="legal-footer">
+  <a href="privacidad.html">Privacidad</a> · <a href="aviso-legal.html">Aviso legal y condiciones</a> ·
+  <a href="borrar-datos.html">Borrar mis datos</a>
+</footer>
 
 <!-- Ventana de confirmación / aviso / código -->
 <dialog id="dialog" aria-labelledby="dialog-title" aria-describedby="dialog-message">

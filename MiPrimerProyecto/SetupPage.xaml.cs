@@ -36,9 +36,57 @@ public partial class SetupPage : ContentPage
             ContinueButton.Text = "Guardar cambios";
         }
 
-        // Privacidad y acceso de voluntarios solo en el primer registro.
+        // Privacidad y acceso de voluntarios solo en el primer registro; «Borrar mis datos» solo en «Mis datos».
         PrivacyCard.IsVisible = !isEditing;
         VolunteerSection.IsVisible = !isEditing;
+        MyDataSection.IsVisible = isEditing;
+        PrivacyPolicyButton.IsVisible = AppConfig.PrivacyPolicyUrl is not null;
+    }
+
+    async void OnPrivacyPolicyClicked(object? sender, EventArgs e)
+    {
+        if (AppConfig.PrivacyPolicyUrl is not { } url)
+        {
+            await DisplayAlertAsync("Política de privacidad",
+                "La política de privacidad está en la web de GoMad. Si tienes dudas, llama para pedir ayuda.", "Entendido");
+            return;
+        }
+        try
+        {
+            await Browser.Default.OpenAsync(url, BrowserLaunchMode.SystemPreferred);
+        }
+        catch (Exception)
+        {
+            await DisplayAlertAsync("No se puede abrir", $"Puedes leerla en {url}", "Entendido");
+        }
+    }
+
+    /// <summary>
+    /// Derecho de supresión (RGPD art. 17): borra sus pedidos del servidor y todo lo guardado en el teléfono, y vuelve
+    /// al registro. Si no hay conexión no borra nada (para no dejar pedidos en el servidor sin que lo sepa).
+    /// </summary>
+    async void OnDeleteDataClicked(object? sender, EventArgs e)
+    {
+        bool sure = await DisplayAlertAsync("¿Borrar todos tus datos?",
+            "Se borrarán tu nombre, teléfono y dirección y todos tus pedidos, de este teléfono y de GoMad. " +
+            "Los pedidos que aún no se hayan entregado se cancelarán. No se puede deshacer.",
+            "Sí, borrar todo", "No");
+        if (!sure)
+            return;
+
+        DeleteDataButton.IsEnabled = false;
+        bool deleted = await OrderService.DeleteMyDataAsync();
+        DeleteDataButton.IsEnabled = true;
+
+        if (!deleted)
+        {
+            await DisplayAlertAsync("No se ha podido borrar",
+                "No hay conexión con GoMad. Inténtalo otra vez en un momento o llama para pedir ayuda.", "Entendido");
+            return;
+        }
+
+        await DisplayAlertAsync("Datos borrados", "Hemos borrado todos tus datos de GoMad.", "Vale");
+        App.SetRootPage(new SetupPage());
     }
 
     void OnPrivacyLabelTapped(object? sender, TappedEventArgs e) => PrivacyCheck.IsChecked = !PrivacyCheck.IsChecked;

@@ -50,6 +50,10 @@ else
 }
 builder.Services.AddSingleton<VolunteerDirectory>();
 
+// Plazos de conservación (RGPD): los datos caducados se borran solos. Ver Almacenamiento/RetentionService.cs.
+builder.Services.AddSingleton(builder.Configuration.GetSection("Privacidad").Get<RetentionOptions>() ?? new());
+builder.Services.AddHostedService<RetentionService>();
+
 // Copiar los datos de los ficheros JSON a Firestore (una sola vez, al pasar a la nube):
 //   dotnet run --project GoMad.Server -- migrar-a-firestore
 if (args is ["migrar-a-firestore", ..])
@@ -151,6 +155,17 @@ orders.MapPost("interpretar", async (InterpretRequest body, IOrderInterpreter in
 })
 .RequireRateLimiting("ia");
 
+// «Borrar mis datos» desde el dispositivo de la persona: manda los ids de los pedidos de su historial.
+// El id de un pedido es aleatorio (no se puede adivinar) y solo lo conocen su teléfono y los voluntarios de su zona.
+orders.MapPost("borrar", async (DeleteOrdersRequest body, IOrderStore store) =>
+{
+    var ids = body.Ids?.Distinct().Where(id => id != Guid.Empty).ToList() ?? [];
+    if (ids.Count > 500)
+        return Results.ValidationProblem(new Dictionary<string, string[]> { ["ids"] = ["Demasiados pedidos."] });
+    return Results.Ok(new { borrados = await store.DeleteByIdsAsync(ids) });
+})
+.RequireRateLimiting("login");
+
 orders.MapPost("", async (Order order, IOrderStore store) =>
 {
     if (order.Validate() is { } error)
@@ -232,8 +247,19 @@ volunteers.MapPatch("{id:guid}", async (HttpContext ctx, Guid id, DeliveryUpdate
 //   PATCH /contactos/beneficiarios/{id}/solicitudes/{s}  {"accept": true|false}                         [X-Beneficiary-Token]
 //   POST  /contactos/solicitudes                         Un familiar pide ser contacto: devuelve id y clave.
 //   GET   /contactos/solicitudes/{s}                     Estado de esa solicitud.                       [X-Contact-Token]
+//   DELETE /contactos/beneficiarios/{id}                 «Borrar mis datos»: la persona, sus contactos y sus pedidos. [X-Beneficiary-Token]
 
 var contactsApi = app.MapGroup("/contactos");
+
+// Derecho de supresión (RGPD art. 17): solo con la clave que guarda el dispositivo de esa persona.
+contactsApi.MapDelete("beneficiarios/{id}", async (string id, HttpRequest req, IContactStore contacts, IOrderStore orders) =>
+{
+    if (await contacts.DeleteBeneficiaryAsync(id, req.Headers["X-Beneficiary-Token"].ToString()) != "ok")
+        return Results.Unauthorized();
+    await orders.DeleteByBeneficiaryAsync(id);
+    return Results.NoContent();
+})
+.RequireRateLimiting("login");
 
 contactsApi.MapPost("beneficiarios", async (NewBeneficiary body, IContactStore store) =>
 {

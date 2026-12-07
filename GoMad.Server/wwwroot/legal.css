@@ -1,0 +1,55 @@
+/* Páginas legales de GoMad (privacidad, aviso legal, borrar datos): texto grande y fácil de leer. */
+:root {
+  --primary: #174A3C;
+  --primary-light: #E3EFEA;
+  --background: #FAF7F2;
+  --surface: #FFFFFF;
+  --text: #1C1C1C;
+  --text-2: #45474A;
+  --border: #E1E1E1;
+  color-scheme: light;
+}
+
+html { font-size: 20px; -webkit-text-size-adjust: 100%; }
+
+body {
+  margin: 0;
+  background: var(--background);
+  color: var(--text);
+  font-family: "Open Sans", "Segoe UI", system-ui, -apple-system, Roboto, sans-serif;
+  line-height: 1.55;
+}
+
+main { max-width: 760px; margin: 0 auto; padding: 24px 20px 48px; }
+
+header.legal { display: flex; align-items: center; gap: 14px; margin-bottom: 8px; }
+header.legal img { width: 64px; height: 64px; }
+header.legal a { color: var(--primary); font-weight: 600; }
+
+h1 { font-size: 1.6rem; line-height: 1.25; margin: 16px 0 4px; color: var(--primary); }
+h2 { font-size: 1.2rem; margin: 36px 0 8px; color: var(--primary); }
+h3 { font-size: 1.05rem; margin: 22px 0 6px; }
+p, li { max-width: 68ch; }
+a { color: var(--primary); }
+a:focus-visible { outline: 3px solid #E8801F; outline-offset: 2px; }
+
+.updated { color: var(--text-2); font-size: 0.9rem; }
+
+.summary {
+  background: var(--primary-light);
+  border-radius: 20px;
+  padding: 8px 24px 16px;
+  margin: 20px 0;
+}
+.summary h2 { margin-top: 12px; }
+
+table { border-collapse: collapse; width: 100%; margin: 12px 0; font-size: 0.9rem; background: var(--surface); }
+th, td { border: 1px solid var(--border); padding: 10px 12px; text-align: left; vertical-align: top; }
+th { background: var(--primary-light); }
+
+/* Datos pendientes de rellenar: bien visibles para que no se publique ninguno sin cambiar. */
+mark.pendiente { background: #FFE58A; padding: 0 4px; border-radius: 4px; }
+
+.callout { border-left: 6px solid #B3261E; background: #FBEAE9; padding: 12px 18px; border-radius: 8px; margin: 20px 0; }
+
+footer.legal { margin-top: 48px; padding-top: 16px; border-top: 1px solid var(--border); font-size: 0.9rem; color: var(--text-2); }

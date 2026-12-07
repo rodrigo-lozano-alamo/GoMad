@@ -42,3 +42,6 @@ public sealed record Order(
 
 /// <summary>Cuerpo del PATCH para marcar un pedido como entregado (o deshacerlo).</summary>
 public sealed record DeliveryUpdate(bool Delivered);
+
+/// <summary>Cuerpo de POST /pedidos/borrar: los pedidos del historial del dispositivo que hay que borrar.</summary>
+public sealed record DeleteOrdersRequest(List<Guid>? Ids);

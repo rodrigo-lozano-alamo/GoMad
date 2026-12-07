@@ -58,19 +58,18 @@ dotnet publish MiPrimerProyecto -f net10.0-ios -c Release -p:IncludeApple=true `
 `ApplicationVersion` tiene que **subir en cada envío** (1, 2, 3…), aunque la versión visible siga siendo la misma.
 
 ### Privacidad (obligatorio en las dos tiendas)
-- [ ] **Política de privacidad publicada en una URL** (las dos tiendas la piden). Tiene que explicar quién es
-      el responsable, qué datos se recogen (nombre, teléfono, dirección, texto de los pedidos, que puede incluir
-      medicinas), para qué, cuánto tiempo se guardan, quién los ve (voluntarios del municipio), los encargados
-      del tratamiento (Google Cloud si se usa Firestore; Anthropic si se activa Claude) y cómo ejercer los
-      derechos. Conviene que la revise alguien que sepa de protección de datos.
+- [x] **Política de privacidad** escrita: `https://<servidor>/privacidad.html`. Es la URL que piden las dos
+      tiendas. Antes, rellenad los datos resaltados en amarillo y que la revise alguien: ver
+      [legal/README.md](legal/README.md).
+- [x] **Página para pedir el borrado**: `https://<servidor>/borrar-datos.html`. Google Play la pide en
+      «Seguridad de los datos → Eliminación de datos».
 - [ ] **Google Play → Seguridad de los datos** y **App Store → Privacidad de la app**. Datos que se recogen:
       nombre, teléfono, dirección postal, contenido generado por el usuario (el pedido) y posiblemente
       información de salud (medicinas). Se usan solo para el funcionamiento de la app, no se comparten con
       fines publicitarios, no hay rastreo y van cifrados (HTTPS).
       El audio **no** lo recoge GoMad: lo transcribe el sistema del teléfono.
-- [ ] **Borrar mis datos**: Google Play exige poder pedir que se borren los datos. Hay que añadir una opción
-      en «Mis datos» que borre el perfil y el historial del teléfono, y una forma (correo o formulario)
-      de pedir que se borren del servidor.
+- [x] **Borrar mis datos** en la app y en la web («Mis datos», abajo): borra los pedidos del servidor y todo lo
+      guardado en el teléfono. Los pedidos además se borran solos a los 30 días.
 
 ### Ficha de la tienda
 - [ ] Icono 512×512 (Play) / 1024×1024 (Apple), sin transparencia. Partid de `imagenes/`.

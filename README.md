@@ -102,7 +102,7 @@ Se guarda en `datos/contactos.json`. Las claves de cada persona y de cada solici
 ```
 GoMad.sln
 firebase.json, firestore.rules    Configuración de Firebase (emulador y reglas: ningún cliente accede directamente)
-docs/                             IA.md · NUBE.md (Firebase/Cloud Run) · PUBLICACION.md (Google Play y App Store)
+docs/                             IA.md · NUBE.md (Firebase/Cloud Run) · PUBLICACION.md (tiendas) · legal/ (RGPD, voluntariado)
 imagenes/                         Logo original
 GoMad.Server/                     Servidor de pedidos (ASP.NET Core, API mínima)
 ├── Program.cs                    Endpoints, elección de almacenamiento e IA, límite de peticiones
@@ -111,6 +111,7 @@ GoMad.Server/                     Servidor de pedidos (ASP.NET Core, API mínima
 ├── Contacts.cs                   Contactos de emergencia (modelos) e identificador GoMad
 ├── Order.cs                      Modelo y validación
 ├── Ia/                           Interpretación de pedidos: reglas (hoy) y Claude (con clave de API)
+├── wwwroot/                      Versión web + privacidad.html, aviso-legal.html, borrar-datos.html
 └── Almacenamiento/               Interfaces + ficheros JSON (hoy) o Firestore (nube) + migración
 MiPrimerProyecto/                 App MAUI (namespace GoMad)
 ├── AppConfig.cs                  ⚙ Ajustes: teléfono de ayuda, URL del servidor, idioma, país
@@ -136,6 +137,8 @@ MiPrimerProyecto/                 App MAUI (namespace GoMad)
 | `POST` | `/voluntarios/sesion` | Voluntarios | `{"usuario","contrasena","municipio"}` → `{"token", …}`. Error: 401 `{"error":"credenciales"|"municipio"}`. |
 | `DELETE` | `/voluntarios/sesion` | Voluntarios 🔑 | Cierra la sesión. |
 | `GET` | `/zonas/{cp}` | Registro | `{"servida": true|false, "municipio"}`: si hay voluntarios en ese código postal. |
+| `POST` | `/pedidos/borrar` | App de la persona | `{"ids": [...]}`: «Borrar mis datos» borra los pedidos de su historial. |
+| `DELETE` | `/contactos/beneficiarios/{id}` | Web de la persona | Cabecera `X-Beneficiary-Token`: borra su identificador GoMad, sus contactos y sus pedidos. |
 
 🔑 = cabecera `Authorization: Bearer <token>` con el token del inicio de sesión; si no vale, 401.
 Límite por IP: 10 pedidos/minuto, 20 interpretaciones/minuto, 5 inicios de sesión/minuto y 60 peticiones de
@@ -215,9 +218,9 @@ Lo principal:
 - [ ] **Servidor en la nube** con HTTPS y Firestore ([docs/NUBE.md](docs/NUBE.md)), su URL en
       `ProductionApiUrl` y voluntarios reales con contraseñas propias.
 - [ ] **Teléfono de ayuda real** en `HelpPhoneNumber`.
-- [ ] **Texto legal de privacidad (RGPD)** publicado en una URL: la casilla de aceptación existe, pero falta la
-      política completa, revisada por alguien que sepa de protección de datos.
-- [ ] **«Borrar mis datos»** en la app (lo exige Google Play).
+- [ ] **Legal y privacidad**: la política, el aviso legal y la página de borrado ya están en `wwwroot/`. Hay que
+      rellenar los datos de la entidad, revisarlos y preparar los documentos internos (registro de
+      actividades, evaluación de impacto, acuerdos con los voluntarios, seguro). Ver [docs/legal/README.md](docs/legal/README.md).
 - [ ] **Método de pago**: la opción del menú solo muestra «en desarrollo».
 - [ ] **Asignación de pedidos**: dos voluntarios pueden ir a por el mismo pedido. Un estado «Lo llevo yo»
       evitaría viajes dobles.
